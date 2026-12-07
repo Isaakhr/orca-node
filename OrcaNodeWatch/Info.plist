@@ -26,6 +26,8 @@
 	<true/>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>io.github.isaakhr.orcanode.ios</string>
+	<key>WKRunsIndependentlyOfCompanionApp</key>
+	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
