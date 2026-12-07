@@ -1123,7 +1123,7 @@ struct WatchStatusView: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            LogoMark(width: 26)
+            LogoMark(width: 24)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 3) {
                     Text("ORCA")
@@ -1131,19 +1131,21 @@ struct WatchStatusView: View {
                     Text("NODE")
                         .foregroundStyle(.white)
                 }
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .tracking(2)
-                Text("ORCA TERMINAL")
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .tracking(1)
+                .lineLimit(1)
+                Text("TERMINAL_06")
                     .font(.system(size: 7, design: .monospaced))
                     .foregroundStyle(OrcaPalette.dim)
                     .tracking(1)
+                    .lineLimit(1)
             }
             Spacer()
             Circle()
                 .fill(online ? OrcaPalette.lime : OrcaPalette.red)
                 .frame(width: 7, height: 7)
             Text(online ? "ONLINE" : "OFFLINE")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(online ? OrcaPalette.lime : OrcaPalette.red)
         }
     }
