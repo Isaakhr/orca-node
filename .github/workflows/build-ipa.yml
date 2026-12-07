@@ -24,6 +24,11 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
+      - name: Debug asset catalogs in generated project
+        run: |
+          grep -n "xcassets\|ASSETCATALOG" OrcaNode.xcodeproj/project.pbxproj | head -60 || true
+          find OrcaNodeiOS OrcaNodeWatch -name "*.xcassets" -o -name "Contents.json" | sort
+
       - name: Show destinations
         run: xcodebuild -showdestinations -project OrcaNode.xcodeproj -scheme OrcaNodeiOS 2>&1 | tee destinations.log
 
@@ -40,6 +45,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+
+      - name: Debug app bundle contents
+        shell: bash
+        run: |
+          APP=$(find build/OrcaNode.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          find "$APP" -maxdepth 3 | sort
 
       - name: Package unsigned IPA
         shell: bash
