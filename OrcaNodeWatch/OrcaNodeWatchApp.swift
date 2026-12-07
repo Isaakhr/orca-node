@@ -136,8 +136,10 @@ struct WatchBootView: View {
     @State private var barsOn = 0
     @State private var lettersOn = 0
     @State private var tickOn = false
+    @State private var tickIdx = 0
     @State private var glitching = false
     @State private var burstOn = false
+    @State private var burstT: Double = 0
     @State private var driftGo = false
     @State private var stage = 0   // 0 logo · 1 login · 2 align · 3 wordmark · 4 retrieve
     @State private var bangOn = false
@@ -147,19 +149,17 @@ struct WatchBootView: View {
     @State private var linked = false
     @State private var alignStep = 0
     @State private var locked = false
+    @State private var alignFlash = false
     @State private var wordLetters = 0
     @State private var wordShrink = false
+    @State private var ghostUp = false
     @State private var pct = 0
 
     private let microLines = [
         "MONOLITH SYSTEMS // TERMINAL_06",
         "BUILD 1.0.0 ............ OK",
         "NEURAL LINK ............ OK",
-        "CONTAINMENT ............ OK",
-        "PROCESSING ............. OK",
-        "DELIVERY ............... OK",
         "UPLINK ORCA NODE ....... OK",
-        "AGENT BUS .............. OK",
     ]
     private let alignSteps: [(String, String, String)] = [
         ("SCANNING SECTOR 01", "AZ 014.2 EL 31.4", "VECTOR LOCK"),
@@ -176,21 +176,37 @@ struct WatchBootView: View {
         [(42,24),(54,24),(60,30),(60,74),(54,80),(42,80),(36,74),(36,30)],
         [(70,8),(82,8),(88,14),(88,68),(82,74),(70,74),(64,68),(64,14)],
     ]
+    private let tickChars = ["|", "/", "—", "\\"]
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(Array(microLines.enumerated()), id: \.offset) { idx, line in
                     Text(line)
-                        .font(.system(size: 5.5, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .font(.system(size: 6.5, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.5))
                         .opacity(microCount > idx ? 1 : 0)
                 }
             }
-            .padding(.top, 3)
+            .padding(.top, 20)
+            .opacity(stage == 0 ? 1 : 0)
+            .animation(.easeOut(duration: 0.3), value: stage)
 
-            VStack(spacing: 5) {
-                Spacer(minLength: 6)
+            VStack(spacing: 4) {
+                HStack {
+                    Text(phaseLabel)
+                        .font(.system(size: 7.5, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.dim)
+                        .tracking(1)
+                    Spacer()
+                    Text("\(pct)%")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.lime)
+                }
+                .padding(.top, 6)
+
+                Spacer(minLength: 0)
+
                 ZStack {
                     switch stage {
                     case 0:
@@ -198,31 +214,28 @@ struct WatchBootView: View {
                             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
                     case 1:
                         loginStage
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 24)), removal: .opacity))
                     case 2:
                         alignStage
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)), removal: .opacity))
                     case 3:
                         wordmarkStage
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.08)), removal: .opacity))
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.06)), removal: .opacity))
                     default:
                         retrieveStage
                             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
                     }
                 }
-                .frame(height: 112)
+                .frame(height: 118)
                 .animation(.easeInOut(duration: 0.32), value: stage)
 
-                Spacer(minLength: 2)
+                Spacer(minLength: 0)
 
                 HStack {
-                    Text(phaseLabel)
-                        .font(.system(size: 8, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.dim)
                     Spacer()
-                    Text("\(pct)%")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.lime)
+                    Text(showSkip ? "[ TAP TO SKIP ]" : " ")
+                        .font(.system(size: 6, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.dim)
                 }
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -232,10 +245,6 @@ struct WatchBootView: View {
                     }
                 }
                 .frame(height: 2)
-                Text(showSkip ? "[ TAP TO SKIP ]" : " ")
-                    .font(.system(size: 6, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.dim)
-                    .frame(height: 8)
             }
             .padding(.horizontal, 8)
         }
@@ -261,7 +270,7 @@ struct WatchBootView: View {
     }
 
     private func barPart(_ idx: Int) -> some View {
-        let w: CGFloat = 60
+        let w: CGFloat = 58
         let s = w / 96
         let pts = barPts[idx]
         return Path { path in
@@ -279,6 +288,7 @@ struct WatchBootView: View {
 
     private var logoStage: some View {
         ZStack {
+            // pixel drift across the field
             VStack(spacing: 3) {
                 ForEach(0..<3, id: \.self) { _ in
                     HStack(spacing: 3) {
@@ -288,13 +298,13 @@ struct WatchBootView: View {
                     }
                 }
             }
-            .offset(x: driftGo ? 34 : -34, y: driftGo ? 12 : -12)
+            .offset(x: driftGo ? 36 : -36, y: driftGo ? 14 : -14)
             .opacity(burstOn ? 0 : 0.9)
             .onAppear {
-                withAnimation(.linear(duration: 1.6)) { driftGo = true }
+                withAnimation(.linear(duration: 1.7)) { driftGo = true }
             }
 
-            VStack(spacing: 4) {
+            VStack(spacing: 5) {
                 ZStack {
                     barPart(0)
                     barPart(1)
@@ -305,8 +315,8 @@ struct WatchBootView: View {
 
                 if burstOn {
                     ZStack {
-                        burstLine(dx: 46, dy: -14)
-                        burstLine(dx: 46, dy: 12)
+                        burstLine(dx: 48, dy: -18)
+                        burstLine(dx: 48, dy: 13)
                         burstPixels
                     }
                     .offset(x: 24)
@@ -315,14 +325,16 @@ struct WatchBootView: View {
                 HStack(spacing: 2) {
                     ForEach(Array("MONOLITH".enumerated()), id: \.offset) { idx, ch in
                         Text(String(ch))
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .font(.system(size: 13, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white)
                             .opacity(lettersOn > idx ? 1 : 0)
+                            .offset(y: lettersOn > idx ? 0 : 4)
                     }
                 }
-                Rectangle()
-                    .fill(OrcaPalette.orange)
-                    .frame(width: tickOn ? 96 : 0, height: 2)
+                Text(tickOn ? tickChars[tickIdx % tickChars.count] : " ")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.orange)
+                    .frame(height: 12)
             }
         }
     }
@@ -332,6 +344,7 @@ struct WatchBootView: View {
             path.move(to: CGPoint(x: 0, y: 0))
             path.addLine(to: CGPoint(x: dx, y: dy))
         }
+        .trim(from: 0, to: burstT)
         .stroke(OrcaPalette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
     }
 
@@ -341,8 +354,8 @@ struct WatchBootView: View {
                 Rectangle()
                     .fill(idx % 2 == 0 ? OrcaPalette.orange : Color.white)
                     .frame(width: 3, height: 3)
-                    .offset(x: v.0 * 1.5, y: v.1 * 1.5)
-                    .opacity(0.9)
+                    .offset(x: v.0 * 1.6, y: v.1 * 1.6)
+                    .opacity(burstOn ? 0.9 : 0)
             }
         }
     }
@@ -352,84 +365,136 @@ struct WatchBootView: View {
     }
 
     private var loginStage: some View {
-        HStack(alignment: .top, spacing: 5) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(OrcaPalette.red)
-                    .frame(width: 24, height: 24)
-                Text("!")
-                    .font(.system(size: 15, weight: .black, design: .monospaced))
-                    .foregroundStyle(.white)
+        HStack(spacing: 0) {
+            // black rail: crosshair + vertical MONOLITH (panel split layout)
+            VStack(spacing: 5) {
+                Text("+")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.lime)
+                Text("MONOLITH")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .tracking(2)
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: 14, height: 62)
             }
-            .scaleEffect(bangOn ? 1 : 0.4)
-            .opacity(bangOn ? 1 : 0)
-            .padding(.top, 4)
+            .frame(width: 26)
 
-            VStack(alignment: .leading, spacing: 4) {
-                loginRow("USER", loginUser)
-                loginRow("PASSWORD", String(repeating: "•", count: loginDots))
-                loginRow("NODE", loginNode)
-                Text(linked ? "LINK ESTABLISHED — WELCOME" : "ESTABLISHING SECURE LINK…")
-                    .font(.system(size: 7.5, design: .monospaced))
-                    .foregroundStyle(linked ? OrcaPalette.lime : OrcaPalette.dim)
+            // orange panel
+            VStack(alignment: .leading, spacing: 5) {
+                loginField("USER", loginUser)
+                loginField("PASSWORD", String(repeating: "•", count: loginDots))
+                loginField("NODE", loginNode)
+                Text("LOGIN")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .tracking(3)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(Color.black)
+                Text(linked ? "LINK ESTABLISHED" : "ESTABLISHING LINK…")
+                    .font(.system(size: 7, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.black.opacity(0.75))
             }
-            .padding(7)
-            .frame(width: 132, alignment: .leading)
-            .background(Color(red: 0.07, green: 0.07, blue: 0.08))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+            .padding(8)
+            .frame(width: 134, alignment: .leading)
+            .background(OrcaPalette.orange)
+            .overlay(alignment: .topLeading) {
+                // bang card overlapping panel corner
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.black)
+                        .frame(width: 22, height: 22)
+                    Text("!")
+                        .font(.system(size: 14, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white)
+                }
+                .offset(x: -8, y: -8)
+                .scaleEffect(bangOn ? 1 : 0.3)
+                .opacity(bangOn ? 1 : 0)
+            }
         }
+        .background(Color.black)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
-    private func loginRow(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
+    private func loginField(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(label)
-                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(OrcaPalette.orange)
-                .frame(width: 46, alignment: .leading)
-            Text(value.isEmpty ? " " : value)
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: 6.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .background(Color.black)
+            Text(value.isEmpty ? " " : value)
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Color.black.opacity(0.9))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(Color.black.opacity(0.18))
         }
     }
 
     private var alignStage: some View {
-        VStack(spacing: 4) {
-            ZStack {
-                RadarSweep(size: 58)
-                if locked {
-                    VStack(spacing: 0) {
-                        Text("ASSET LOCATED")
-                            .font(.system(size: 8, weight: .black, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(OrcaPalette.lime)
-                            .clipShape(RoundedRectangle(cornerRadius: 2))
-                        Text("EXTRACTION AUTHORISED")
-                            .font(.system(size: 5.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(OrcaPalette.lime)
+        VStack(spacing: 5) {
+            HStack(alignment: .top, spacing: 7) {
+                ZStack {
+                    Circle().fill(Color(red: 0.04, green: 0.06, blue: 0.03)).frame(width: 58, height: 58)
+                    RadarSweep(size: 54)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("RADAR ALIGN")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .tracking(1)
+                    Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : (alignStep > 0 ? alignSteps[alignStep - 1].1 : "AZ 000.0 EL 00.0"))
+                        .font(.system(size: 7.5, design: .monospaced))
+                        .foregroundStyle(Color.black.opacity(0.7))
+                    HStack(spacing: 2) {
+                        ForEach(0..<8, id: \.self) { i in
+                            Rectangle()
+                                .fill(i < alignStep ? Color.black : Color.black.opacity(0.22))
+                                .frame(width: 9, height: 5)
+                        }
                     }
-                    .rotationEffect(.degrees(-6))
-                    .offset(y: 20)
+                    if alignStep > 0, alignSteps.indices.contains(alignStep - 1) {
+                        Text("> \(alignSteps[alignStep - 1].2) // OK")
+                            .font(.system(size: 7.5, design: .monospaced))
+                            .foregroundStyle(Color.black.opacity(0.85))
+                    }
                 }
             }
 
-            if alignStep > 0, alignSteps.indices.contains(alignStep - 1) {
-                let step = alignSteps[alignStep - 1]
-                Text(locked ? "SIGNAL RECEIVED // ASSET LOCATED" : step.0)
+            HStack(spacing: 4) {
+                Text(locked ? "SIGNAL RECEIVED" : (alignStep > 0 ? alignSteps[alignStep - 1].0 : "INITIALISING SIGNAL…"))
                     .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(locked ? OrcaPalette.lime : .white)
-                HStack(spacing: 5) {
-                    Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : step.1)
-                        .font(.system(size: 7.5, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.dim)
-                    Text("> \(step.2) // OK")
-                        .font(.system(size: 7.5, design: .monospaced))
-                        .foregroundStyle(locked ? OrcaPalette.lime : Color.white.opacity(0.75))
-                }
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                Spacer()
+                Text(locked ? "LOCKED" : (alignStep > 0 ? "ALGN 0\(alignStep)" : "INIT"))
+                    .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(locked ? Color.white : Color.black)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(locked ? Color.black : Color.black.opacity(0.14))
+            }
+        }
+        .padding(8)
+        .frame(width: 166)
+        .background(OrcaPalette.lime)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .brightness(alignFlash ? 0.18 : 0)
+        .overlay(alignment: .bottom) {
+            if locked {
+                Text("ASSET LOCATED")
+                    .font(.system(size: 8, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.black)
+                    .rotationEffect(.degrees(-4))
+                    .offset(y: 8)
             }
         }
     }
@@ -438,9 +503,10 @@ struct WatchBootView: View {
         HStack(spacing: 2) {
             ForEach(Array("MONOLITH".enumerated()), id: \.offset) { idx, ch in
                 Text(String(ch))
-                    .font(.system(size: 20, weight: .black, design: .monospaced))
+                    .font(.system(size: 21, weight: .black, design: .monospaced))
                     .foregroundStyle(.white)
                     .opacity(wordLetters > idx + 1 ? 1 : (wordLetters == idx + 1 ? 0.35 : 0))
+                    .offset(y: wordLetters > idx ? 0 : 4)
             }
         }
         .scaleEffect(wordShrink ? 0.82 : 1)
@@ -451,7 +517,11 @@ struct WatchBootView: View {
         ZStack {
             Text("MONOLITH")
                 .font(.system(size: 27, weight: .black, design: .monospaced))
-                .foregroundStyle(Color.white.opacity(0.10))
+                .foregroundStyle(Color.white.opacity(ghostUp ? 0.10 : 0))
+                .offset(y: ghostUp ? -4 : 14)
+                .onAppear {
+                    withAnimation(.easeOut(duration: 0.9)) { ghostUp = true }
+                }
             VStack(spacing: 7) {
                 Text(pct >= 100 ? "TELEMETRY RECEIVED" : "RETRIEVING TELEMETRY DATA")
                     .font(.system(size: 8.5, design: .monospaced))
@@ -481,35 +551,41 @@ struct WatchBootView: View {
         sfx.unlock()
 
         // microtext stagger interleaved with bars build (panel-style)
-        for i in 1...8 {
+        for i in 1...4 {
             if !alive() { return }
             microCount = i
+            if i == 2 {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.62)) { barsOn = 1 }
+                sfx.tick()
+            }
             if i == 3 {
-                withAnimation(.easeOut(duration: 0.16)) { barsOn = 1 }
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.62)) { barsOn = 2 }
                 sfx.tick()
             }
-            if i == 5 {
-                withAnimation(.easeOut(duration: 0.16)) { barsOn = 2 }
+            if i == 4 {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.62)) { barsOn = 3 }
                 sfx.tick()
             }
-            if i == 7 {
-                withAnimation(.easeOut(duration: 0.16)) { barsOn = 3 }
-                sfx.tick()
-            }
-            pct = i * 2
-            await nap(130)
+            pct = i * 3
+            await nap(150)
         }
-        // MONOLITH letters resolve
+        // MONOLITH letters resolve under the mark
         for i in 1...8 {
             if !alive() { return }
             lettersOn = i
             if i == 1 || i == 4 || i == 8 { sfx.tick() }
             await nap(85)
         }
-        withAnimation(.easeOut(duration: 0.4)) { tickOn = true }
+        tickOn = true
         pct = 16
         showSkip = true
-        await nap(340)
+        // tick spinner | / — \
+        for _ in 0..<6 {
+            if !alive() { return }
+            tickIdx += 1
+            await nap(160)
+        }
+        pct = 18
 
         // glitch flicker
         if !alive() { return }
@@ -521,29 +597,32 @@ struct WatchBootView: View {
         glitching = false
         await nap(250)
 
-        // tick + riser
+        // tick sequence + riser
         if !alive() { return }
         sfx.tick()
         pct = 20
-        await nap(250)
+        await nap(220)
         sfx.enter()
         await nap(300)
 
-        // burst
+        // burst: dashed trail draws out + pixel squares pop
         if !alive() { return }
-        withAnimation(.easeOut(duration: 0.25)) { burstOn = true }
+        withAnimation(.easeOut(duration: 0.5)) {
+            burstOn = true
+            burstT = 1
+        }
         sfx.tick()
         pct = 24
-        await nap(550)
+        await nap(600)
 
-        // bang + login expand
+        // bang slam + login panel slides in (split black/orange)
         if !alive() { return }
-        withAnimation(.easeInOut(duration: 0.25)) { stage = 1 }
-        await nap(150)
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { bangOn = true }
-        sfx.impact()
+        withAnimation(.easeInOut(duration: 0.3)) { stage = 1 }
         pct = 32
-        await nap(380)
+        await nap(220)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { bangOn = true }
+        sfx.impact()
+        await nap(420)
         pct = 42
         await nap(280)
 
@@ -572,24 +651,27 @@ struct WatchBootView: View {
         linked = true
         sfx.enter()
         pct = 68
-        await nap(550)
+        await nap(600)
 
-        // radar alignment
+        // radar alignment: lime card flashes in, steps tick, then lock + stamp
         if !alive() { return }
         withAnimation(.easeInOut(duration: 0.25)) { stage = 2 }
         pct = 74
-        await nap(250)
+        alignFlash = true
+        withAnimation(.easeOut(duration: 0.6)) { alignFlash = false }
+        sfx.tick()
+        await nap(350)
         for i in 1...8 {
             if !alive() { return }
             alignStep = i
             sfx.tick()
             pct = 74 + i * 2
-            await nap(260)
+            await nap(280)
         }
         locked = true
         sfx.lock()
         pct = 92
-        await nap(600)
+        await nap(650)
 
         // MONOLITH wordmark dot-resolve, then shrink
         if !alive() { return }
@@ -598,7 +680,7 @@ struct WatchBootView: View {
             if !alive() { return }
             withAnimation(.easeOut(duration: 0.15)) { wordLetters = i }
             if i == 1 || i == 4 || i == 8 { sfx.tick() }
-            await nap(95)
+            await nap(100)
         }
         pct = 96
         await nap(400)
