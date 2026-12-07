@@ -56,15 +56,15 @@ final class BootSfx: ObservableObject {
         }
         players["impact"] = makePlayer(name: "impact.wav", dur: 0.30) { t, end in
             let f = 170 + (52 - 170) * (t / end)
-            sin(2 * Double.pi * f * t) * 0.45 * (1 - t / end)
+            return sin(2 * Double.pi * f * t) * 0.45 * (1 - t / end)
         }
         players["enter"] = makePlayer(name: "enter.wav", dur: 0.18) { t, end in
             let f = t < end / 2 ? 660.0 : 990.0
-            sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
+            return sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
         }
         players["lock"] = makePlayer(name: "lock.wav", dur: 0.30) { t, end in
             let f = t < end / 3 ? 520.0 : (t < 2 * end / 3 ? 780.0 : 1170.0)
-            sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
+            return sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
         }
         players = players.filter { $0.value != nil }
     }
