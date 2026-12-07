@@ -37,13 +37,3 @@ targets:
         INFOPLIST_FILE: OrcaNodeiOS/Info.plist
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "1,2"
-schemes:
-  OrcaNodeiOS:
-    build:
-      targets:
-        OrcaNodeiOS: all
-        OrcaNodeWatch: all
-    archive:
-      targets:
-        OrcaNodeiOS: all
-        OrcaNodeWatch: all

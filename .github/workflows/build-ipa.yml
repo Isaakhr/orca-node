@@ -19,6 +19,9 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
+      - name: Show destinations
+        run: xcodebuild -showdestinations -project OrcaNode.xcodeproj -scheme OrcaNodeiOS 2>&1 | tee destinations.log
+
       - name: Build archive (unsigned)
         shell: bash
         run: |
