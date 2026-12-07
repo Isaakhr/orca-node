@@ -13,15 +13,16 @@ settings:
     DEVELOPMENT_TEAM: ""
 targets:
   OrcaNodeWatch:
-    type: application.watchapp
+    type: application
     platform: watchOS
     sources:
       - path: OrcaNodeWatch
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.isaakhr.orcanode.watch
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.isaakhr.orcanode.ios.watchkitapp
         INFOPLIST_FILE: OrcaNodeWatch/Info.plist
         CODE_SIGN_STYLE: Manual
+        SKIP_INSTALL: "YES"
         TARGETED_DEVICE_FAMILY: "4"
   OrcaNodeiOS:
     type: application
