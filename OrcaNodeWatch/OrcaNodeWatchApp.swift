@@ -37,90 +37,102 @@ struct AgentsResponse: Codable {
     }
 }
 
-/// Synthesized boot SFX (no bundled audio assets) + wrist haptics per beat.
+/// Synthesized boot SFX via AVPlayer on generated wav files (no bundled
+/// audio assets, no AVAudioEngine) + wrist haptics per beat.
 final class BootSfx: ObservableObject {
-    private var engine: AVAudioEngine?
-    private var player: AVAudioPlayerNode?
+    private var players: [String: AVPlayer] = [:]
 
     func unlock() {
-        if engine != nil { return }
+        if !players.isEmpty { return }
         do {
-            let e = AVAudioEngine()
-            let p = AVAudioPlayerNode()
-            e.attach(p)
-            e.connect(p, to: e.mainMixerNode, format: nil)
-            try e.start()
-            engine = e
-            player = p
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {}
+        players["tick"] = makePlayer(name: "tick.wav", dur: 0.07) { t, end in
+            sin(2 * Double.pi * 880 * t) * 0.30 * (1 - t / end)
+        }
+        players["glitch"] = makePlayer(name: "glitch.wav", dur: 0.22) { t, end in
+            Double.random(in: -1...1) * 0.22 * (1 - t / end)
+        }
+        players["impact"] = makePlayer(name: "impact.wav", dur: 0.30) { t, end in
+            let f = 170 + (52 - 170) * (t / end)
+            sin(2 * Double.pi * f * t) * 0.45 * (1 - t / end)
+        }
+        players["enter"] = makePlayer(name: "enter.wav", dur: 0.18) { t, end in
+            let f = t < end / 2 ? 660.0 : 990.0
+            sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
+        }
+        players["lock"] = makePlayer(name: "lock.wav", dur: 0.30) { t, end in
+            let f = t < end / 3 ? 520.0 : (t < 2 * end / 3 ? 780.0 : 1170.0)
+            sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
+        }
+        players = players.filter { $0.value != nil }
+    }
+
+    private func play(_ name: String) {
+        guard let p = players[name] else { return }
+        p.seek(to: .zero)
+        p.play()
+    }
+
+    private func makePlayer(name: String, dur: Double, sample: (Double, Double) -> Double) -> AVPlayer? {
+        let rate = 44100.0
+        let frames = Int(rate * dur)
+        var pcm = Data()
+        pcm.reserveCapacity(frames * 2)
+        for i in 0..<frames {
+            let t = Double(i) / rate
+            var v = sample(t, dur)
+            if v > 1 { v = 1 }
+            if v < -1 { v = -1 }
+            var s = Int16(v * 32767)
+            withUnsafeBytes(of: &s) { pcm.append(contentsOf: $0) }
+        }
+        var data = Data()
+        func u32(_ v: UInt32) { var x = v; withUnsafeBytes(of: &x) { data.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { var x = v; withUnsafeBytes(of: &x) { data.append(contentsOf: $0) } }
+        data.append(contentsOf: "RIFF".utf8)
+        u32(UInt32(36 + pcm.count))
+        data.append(contentsOf: "WAVE".utf8)
+        data.append(contentsOf: "fmt ".utf8)
+        u32(16); u16(1); u16(1)
+        u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
+        data.append(contentsOf: "data".utf8)
+        u32(UInt32(pcm.count))
+        data.append(pcm)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try data.write(to: url, options: .atomic)
         } catch {
-            engine = nil
-            player = nil
+            return nil
         }
-    }
-
-    private func tone(freq: Double, dur: Double, gain: Float, slideTo: Double? = nil) {
-        guard let engine, let player, engine.isRunning,
-              let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1) else { return }
-        let frames = AVAudioFrameCount(44100 * dur)
-        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frames),
-              let ch = buf.floatChannelData?[0] else { return }
-        buf.frameLength = frames
-        var phase = 0.0
-        for i in 0..<Int(frames) {
-            let f: Double
-            if let slideTo {
-                f = freq + (slideTo - freq) * (Double(i) / Double(frames))
-            } else {
-                f = freq
-            }
-            phase += 2 * Double.pi * f / 44100.0
-            let env = 1.0 - Double(i) / Double(frames)
-            ch[i] = Float(sin(phase) * Double(gain) * env)
-        }
-        player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
-        if !player.isPlaying { player.play() }
-    }
-
-    private func noise(dur: Double, gain: Float) {
-        guard let engine, let player, engine.isRunning,
-              let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1) else { return }
-        let frames = AVAudioFrameCount(44100 * dur)
-        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frames),
-              let ch = buf.floatChannelData?[0] else { return }
-        buf.frameLength = frames
-        for i in 0..<Int(frames) {
-            let env = 1.0 - Double(i) / Double(frames)
-            ch[i] = Float.random(in: -1...1) * gain * Float(env)
-        }
-        player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
-        if !player.isPlaying { player.play() }
+        let player = AVPlayer(url: url)
+        player.volume = 1.0
+        return player
     }
 
     func tick() {
-        tone(freq: 880, dur: 0.05, gain: 0.10)
+        play("tick")
         WKInterfaceDevice.current().play(.click)
     }
 
     func glitch() {
-        noise(dur: 0.22, gain: 0.16)
+        play("glitch")
         WKInterfaceDevice.current().play(.notification)
     }
 
     func impact() {
-        tone(freq: 170, dur: 0.30, gain: 0.28, slideTo: 52)
+        play("impact")
         WKInterfaceDevice.current().play(.success)
     }
 
     func enter() {
-        tone(freq: 660, dur: 0.07, gain: 0.12)
-        tone(freq: 990, dur: 0.10, gain: 0.12)
+        play("enter")
         WKInterfaceDevice.current().play(.click)
     }
 
     func lock() {
-        tone(freq: 520, dur: 0.08, gain: 0.14)
-        tone(freq: 780, dur: 0.08, gain: 0.14)
-        tone(freq: 1170, dur: 0.16, gain: 0.14)
+        play("lock")
         WKInterfaceDevice.current().play(.success)
     }
 }
