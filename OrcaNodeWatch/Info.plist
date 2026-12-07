@@ -20,7 +20,7 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
-		<string>Watch1,1</string>
+		<string>watchos</string>
 	</array>
 	<key>WKApplication</key>
 	<true/>

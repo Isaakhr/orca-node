@@ -13,7 +13,7 @@ settings:
     DEVELOPMENT_TEAM: ""
 targets:
   OrcaNodeWatch:
-    type: application.watchapp2
+    type: application
     platform: watchOS
     sources:
       - path: OrcaNodeWatch
