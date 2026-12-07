@@ -186,6 +186,13 @@ struct WatchBootView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            VStack(spacing: 3) {
+                ForEach(0..<56, id: \.self) { _ in
+                    Rectangle().fill(Color.white.opacity(0.035)).frame(height: 1)
+                }
+            }
+            .allowsHitTesting(false)
+
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(Array(microLines.enumerated()), id: \.offset) { idx, line in
                     Text(line)
@@ -336,6 +343,10 @@ struct WatchBootView: View {
 
                 if burstOn {
                     ZStack {
+                        bracketMark(color: OrcaPalette.orange).offset(x: -36, y: -32)
+                        bracketMark(color: OrcaPalette.orange).scaleEffect(x: -1, y: 1).offset(x: 36, y: -32)
+                        bracketMark(color: OrcaPalette.orange).scaleEffect(x: 1, y: -1).offset(x: -36, y: 32)
+                        bracketMark(color: OrcaPalette.orange).scaleEffect(x: -1, y: -1).offset(x: 36, y: 32)
                         burstLine(dx: 48, dy: -18)
                         burstLine(dx: 48, dy: 13)
                         burstPixels
@@ -359,6 +370,15 @@ struct WatchBootView: View {
                     .frame(height: 12)
             }
         }
+    }
+
+    private func bracketMark(color: Color = OrcaPalette.lime) -> some View {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: 9))
+            path.addLine(to: CGPoint(x: 0, y: 0))
+            path.addLine(to: CGPoint(x: 9, y: 0))
+        }
+        .stroke(color, style: StrokeStyle(lineWidth: 1.6))
     }
 
     private func burstLine(dx: CGFloat, dy: CGFloat) -> some View {
@@ -467,68 +487,84 @@ struct WatchBootView: View {
 
     private var alignStage: some View {
         VStack(spacing: 5) {
-            HStack(alignment: .top, spacing: 7) {
+            HStack {
+                Text("DEEP-SPACE RADAR")
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .tracking(1)
+                Spacer()
+                Text(locked ? "LOCKED" : (alignStep > 0 ? "ALGN 0\(alignStep)" : "INIT"))
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.lime)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .opacity(locked || alignStep > 0 ? 1 : 0.55)
+            }
+
+            HStack(spacing: 8) {
                 ZStack {
                     Circle().fill(Color(red: 0.04, green: 0.06, blue: 0.03)).frame(width: 58, height: 58)
-                    RadarSweep(size: 54)
+                    RadarSweep(size: 52)
                     if alignStep >= 3 {
                         Circle().fill(OrcaPalette.lime).frame(width: 5, height: 5)
-                            .offset(x: 14, y: -10)
+                            .offset(x: 13, y: -9)
                     }
                     if alignStep >= 6 {
                         Circle().fill(OrcaPalette.orange).frame(width: 5, height: 5)
-                            .offset(x: -12, y: 12)
+                            .offset(x: -11, y: 11)
+                    }
+                    if locked {
+                        bracketMark().offset(x: -31, y: -31)
+                        bracketMark().scaleEffect(x: -1, y: 1).offset(x: 31, y: -31)
+                        bracketMark().scaleEffect(x: 1, y: -1).offset(x: -31, y: 31)
+                        bracketMark().scaleEffect(x: -1, y: -1).offset(x: 31, y: 31)
                     }
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("RADAR ALIGN")
+                .frame(width: 62, height: 62)
+                .scaleEffect(stampOn ? 1 : 0.92)
+                .opacity(locked ? (stampOn ? 1 : 0.4) : 1)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : (alignStep > 0 ? alignSteps[alignStep - 1].1 : "AZ 000.0 EL 00.0"))
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(.black)
-                        .tracking(1)
-                    Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : (alignStep > 0 ? alignSteps[alignStep - 1].1 : "AZ 000.0 EL 00.0"))
-                        .font(.system(size: 7.5, design: .monospaced))
-                        .foregroundStyle(Color.black.opacity(0.7))
                     if alignStep > 0, alignSteps.indices.contains(alignStep - 1) {
                         Text("> \(alignSteps[alignStep - 1].2) // OK")
-                            .font(.system(size: 7.5, design: .monospaced))
-                            .foregroundStyle(Color.black.opacity(0.85))
+                            .font(.system(size: 8, design: .monospaced))
+                            .foregroundStyle(Color.black.opacity(0.8))
+                    }
+                    HStack(spacing: 2) {
+                        ForEach(0..<8, id: \.self) { i in
+                            Rectangle()
+                                .fill(i < alignStep ? Color.black : Color.black.opacity(0.22))
+                                .frame(width: 10, height: 4)
+                        }
                     }
                 }
             }
 
-            HStack(spacing: 4) {
-                Text(locked ? "SIGNAL RECEIVED" : (alignStep > 0 ? alignSteps[alignStep - 1].0 : "INITIALISING SIGNAL…"))
+            HStack(spacing: 5) {
+                Text(locked ? "SIGNAL RECEIVED // ASSET LOCATED" : (alignStep > 0 ? alignSteps[alignStep - 1].0 : "INITIALISING SIGNAL…"))
                     .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(OrcaPalette.lime)
                     .lineLimit(1)
                 Spacer()
-                Text(locked ? "LOCKED" : (alignStep > 0 ? "ALGN 0\(alignStep)" : "INIT"))
-                    .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(locked ? Color.white : Color.black)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(locked ? Color.black : Color.black.opacity(0.14))
+                Circle()
+                    .fill(locked ? OrcaPalette.lime : Color.black.opacity(0.3))
+                    .frame(width: 6, height: 6)
             }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(Color.black)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
         }
         .padding(8)
         .frame(width: 166)
         .background(OrcaPalette.lime)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .brightness(alignFlash ? 0.18 : 0)
-        .overlay(alignment: .bottom) {
-            if locked {
-                Text("ASSET LOCATED")
-                    .font(.system(size: 8, weight: .black, design: .monospaced))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.black)
-                    .rotationEffect(.degrees(-4))
-                    .offset(y: 8)
-                    .scaleEffect(stampOn ? 1 : 0.4)
-                    .opacity(stampOn ? 1 : 0)
-            }
-        }
     }
 
     private var wordmarkStage: some View {

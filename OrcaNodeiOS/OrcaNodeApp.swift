@@ -142,6 +142,23 @@ struct BootSplash: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            VStack {
+                HStack {
+                    Text("+").foregroundStyle(OrcaPalette.lime.opacity(0.55))
+                    Spacer()
+                    Text("+").foregroundStyle(OrcaPalette.lime.opacity(0.55))
+                }
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                Spacer()
+                HStack {
+                    Text("+").foregroundStyle(OrcaPalette.lime.opacity(0.55))
+                    Spacer()
+                    Text("+").foregroundStyle(OrcaPalette.lime.opacity(0.55))
+                }
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+            }
+            .padding(16)
+            .allowsHitTesting(false)
             VStack(spacing: 18) {
                 Spacer()
                 LogoMark(width: 104)
