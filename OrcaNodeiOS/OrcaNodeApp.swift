@@ -68,21 +68,20 @@ struct WebView: UIViewRepresentable {
 struct LogoMark: View {
     var width: CGFloat = 104
 
-    private var white: Color { Color(red: 0.93, green: 0.95, blue: 0.92) }
     private let bar1: [(CGFloat, CGFloat)] = [(14,8),(26,8),(32,14),(32,68),(26,74),(14,74),(8,68),(8,14)]
     private let bar2: [(CGFloat, CGFloat)] = [(42,24),(54,24),(60,30),(60,74),(54,80),(42,80),(36,74),(36,30)]
     private let bar3: [(CGFloat, CGFloat)] = [(70,8),(82,8),(88,14),(88,68),(82,74),(70,74),(64,68),(64,14)]
 
     var body: some View {
         ZStack {
-            barPath(bar1, white)
-            barPath(bar2, OrcaPalette.orange)
-            barPath(bar3, white)
+            barPath(bar1)
+            barPath(bar2)
+            barPath(bar3)
         }
         .frame(width: width, height: width * 84 / 96)
     }
 
-    private func barPath(_ pts: [(CGFloat, CGFloat)], _ color: Color) -> some View {
+    private func barPath(_ pts: [(CGFloat, CGFloat)]) -> some View {
         let s = width / 96
         return Path { path in
             path.move(to: CGPoint(x: pts[0].0 * s, y: pts[0].1 * s))
@@ -91,7 +90,7 @@ struct LogoMark: View {
             }
             path.closeSubpath()
         }
-        .fill(color)
+        .fill(OrcaPalette.orange)
     }
 }
 
