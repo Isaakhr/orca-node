@@ -38,23 +38,22 @@ struct AgentsResponse: Codable {
 struct LogoMark: View {
     var width: CGFloat = 58
 
+    private var barColor: Color { Color(red: 0.93, green: 0.95, blue: 0.92) }
+
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: width * 0.12)
-                .fill(Color(red: 0.03, green: 0.03, blue: 0.03))
-            RoundedRectangle(cornerRadius: width * 0.12)
-                .strokeBorder(OrcaPalette.orange, lineWidth: max(1.2, width * 0.04))
-            VStack(spacing: width * 0.05) {
-                Text("ORCA")
-                    .font(.system(size: width * 0.30, weight: .bold, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.orange)
-                Text("NODE")
-                    .font(.system(size: width * 0.19, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.lime)
-                    .tracking(width * 0.08)
-            }
+        HStack(alignment: .bottom, spacing: width * 0.09) {
+            bar(height: width * 0.62, color: barColor)
+            bar(height: width * 0.40, color: OrcaPalette.orange, offsetY: width * 0.07)
+            bar(height: width * 0.62, color: barColor)
         }
-        .frame(width: width, height: width * 1.18)
+        .frame(width: width, height: width * 0.72, alignment: .bottom)
+    }
+
+    private func bar(height: CGFloat, color: Color, offsetY: CGFloat = 0) -> some View {
+        RoundedRectangle(cornerRadius: width * 0.035)
+            .fill(color)
+            .frame(width: width * 0.24, height: height)
+            .offset(y: offsetY)
     }
 }
 
@@ -165,15 +164,20 @@ struct WatchBootView: View {
 
 struct WatchRootView: View {
     @State private var booted = false
+    @State private var bootID = UUID()
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if booted {
-                WatchStatusView()
+                WatchStatusView(onReplay: {
+                    bootID = UUID()
+                    booted = false
+                })
                     .transition(.opacity)
             } else {
                 WatchBootView(done: $booted)
+                    .id(bootID)
                     .transition(.opacity)
             }
         }
@@ -182,6 +186,7 @@ struct WatchRootView: View {
 }
 
 struct WatchStatusView: View {
+    var onReplay: () -> Void = {}
     @State private var agents: [Agent] = []
     @State private var online = false
     @State private var errorText: String = ""
@@ -245,6 +250,21 @@ struct WatchStatusView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 5)
+
+                Button {
+                    onReplay()
+                } label: {
+                    Text("REPLAY BOOT ↺")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.dim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 8)

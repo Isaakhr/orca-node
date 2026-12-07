@@ -68,23 +68,22 @@ struct WebView: UIViewRepresentable {
 struct LogoMark: View {
     var width: CGFloat = 104
 
+    private var barColor: Color { Color(red: 0.93, green: 0.95, blue: 0.92) }
+
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: width * 0.10)
-                .fill(Color(red: 0.02, green: 0.02, blue: 0.02))
-            RoundedRectangle(cornerRadius: width * 0.10)
-                .strokeBorder(OrcaPalette.orange, lineWidth: width * 0.035)
-            VStack(spacing: width * 0.045) {
-                Text("ORCA")
-                    .font(.system(size: width * 0.30, weight: .bold, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.orange)
-                Text("NODE")
-                    .font(.system(size: width * 0.20, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.lime)
-                    .tracking(width * 0.09)
-            }
+        HStack(alignment: .bottom, spacing: width * 0.09) {
+            bar(height: width * 0.62, color: barColor)
+            bar(height: width * 0.40, color: OrcaPalette.orange, offsetY: width * 0.07)
+            bar(height: width * 0.62, color: barColor)
         }
-        .frame(width: width, height: width * 1.18)
+        .frame(width: width, height: width * 0.72, alignment: .bottom)
+    }
+
+    private func bar(height: CGFloat, color: Color, offsetY: CGFloat = 0) -> some View {
+        RoundedRectangle(cornerRadius: width * 0.035)
+            .fill(color)
+            .frame(width: width * 0.24, height: height)
+            .offset(y: offsetY)
     }
 }
 
