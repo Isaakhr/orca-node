@@ -48,14 +48,53 @@ struct WebView: UIViewRepresentable {
     let url: URL
     @ObservedObject var tracker: LoadTracker
 
-    func makeCoordinator() -> LoadTracker { tracker }
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var tracker: LoadTracker
+        weak var webView: WKWebView?
+        weak var refreshControl: UIRefreshControl?
+
+        init(tracker: LoadTracker) {
+            self.tracker = tracker
+        }
+
+        @objc func pullToRefresh(_ sender: UIRefreshControl) {
+            webView?.reload()
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            tracker.phase = .loading
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            tracker.phase = .ready
+            refreshControl?.endRefreshing()
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            tracker.phase = .failed(error.localizedDescription)
+            refreshControl?.endRefreshing()
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            tracker.phase = .failed(error.localizedDescription)
+            refreshControl?.endRefreshing()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(tracker: tracker) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         let wv = WKWebView(frame: .zero, configuration: config)
-        wv.navigationDelegate = tracker
+        wv.navigationDelegate = context.coordinator
+        context.coordinator.webView = wv
+        let rc = UIRefreshControl()
+        rc.addTarget(context.coordinator, action: #selector(Coordinator.pullToRefresh(_:)), for: .valueChanged)
+        rc.tintColor = UIColor(red: 1, green: 0.42, blue: 0, alpha: 1)
+        wv.scrollView.refreshControl = rc
+        context.coordinator.refreshControl = rc
         wv.backgroundColor = .black
         wv.scrollView.backgroundColor = .black
         wv.load(URLRequest(url: url))

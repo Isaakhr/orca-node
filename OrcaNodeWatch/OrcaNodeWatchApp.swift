@@ -23,6 +23,9 @@ struct Agent: Codable, Identifiable {
     let workspace: String?
     let agent: String?
     let state: String?
+    let kind: String?
+    let updatedAt: Double?
+    let lastAssistantMessage: String?
     var id: String { orcaSessionId }
 }
 
@@ -188,23 +191,11 @@ struct WatchBootView: View {
                         .opacity(microCount > idx ? 1 : 0)
                 }
             }
-            .padding(.top, 20)
+            .padding(.top, 10)
             .opacity(stage == 0 ? 1 : 0)
             .animation(.easeOut(duration: 0.3), value: stage)
 
             VStack(spacing: 4) {
-                HStack {
-                    Text(phaseLabel)
-                        .font(.system(size: 7.5, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.dim)
-                        .tracking(1)
-                    Spacer()
-                    Text("\(pct)%")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.lime)
-                }
-                .padding(.top, 6)
-
                 Spacer(minLength: 0)
 
                 ZStack {
@@ -232,10 +223,20 @@ struct WatchBootView: View {
                 Spacer(minLength: 0)
 
                 HStack {
-                    Spacer()
-                    Text(showSkip ? "[ TAP TO SKIP ]" : " ")
-                        .font(.system(size: 6, design: .monospaced))
+                    Text(phaseLabel)
+                        .font(.system(size: 7.5, design: .monospaced))
                         .foregroundStyle(OrcaPalette.dim)
+                        .tracking(1)
+                    Spacer()
+                    if showSkip {
+                        Text("TAP TO SKIP")
+                            .font(.system(size: 6, design: .monospaced))
+                            .foregroundStyle(OrcaPalette.dim)
+                    }
+                    Spacer()
+                    Text("\(pct)%")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.lime)
                 }
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -328,6 +329,7 @@ struct WatchBootView: View {
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white)
                             .opacity(lettersOn > idx ? 1 : 0)
+                            .blur(radius: lettersOn == idx + 1 ? 1.6 : 0)
                             .offset(y: lettersOn > idx ? 0 : 4)
                     }
                 }
@@ -451,13 +453,6 @@ struct WatchBootView: View {
                     Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : (alignStep > 0 ? alignSteps[alignStep - 1].1 : "AZ 000.0 EL 00.0"))
                         .font(.system(size: 7.5, design: .monospaced))
                         .foregroundStyle(Color.black.opacity(0.7))
-                    HStack(spacing: 2) {
-                        ForEach(0..<8, id: \.self) { i in
-                            Rectangle()
-                                .fill(i < alignStep ? Color.black : Color.black.opacity(0.22))
-                                .frame(width: 9, height: 5)
-                        }
-                    }
                     if alignStep > 0, alignSteps.indices.contains(alignStep - 1) {
                         Text("> \(alignSteps[alignStep - 1].2) // OK")
                             .font(.system(size: 7.5, design: .monospaced))
@@ -506,6 +501,7 @@ struct WatchBootView: View {
                     .font(.system(size: 21, weight: .black, design: .monospaced))
                     .foregroundStyle(.white)
                     .opacity(wordLetters > idx + 1 ? 1 : (wordLetters == idx + 1 ? 0.35 : 0))
+                    .blur(radius: wordLetters == idx + 1 ? 2.2 : 0)
                     .offset(y: wordLetters > idx ? 0 : 4)
             }
         }
@@ -731,60 +727,151 @@ struct WatchRootView: View {
     }
 }
 
-struct WatchStatusView: View {
-    var onReplay: () -> Void = {}
-    @State private var agents: [Agent] = []
-    @State private var online = false
-    @State private var errorText: String = ""
-    @State private var refreshing = false
+func relTimeText(_ ts: Double?) -> String {
+    guard let ts else { return "—" }
+    let s = max(0, Int(Date().timeIntervalSince1970 - ts / 1000))
+    if s < 60 { return "\(s)s" }
+    let m = s / 60
+    if m < 60 { return "\(m)m" }
+    let h = m / 60
+    if h < 48 { return "\(h)h" }
+    return "\(h / 24)d"
+}
+
+func isWorkingState(_ state: String?) -> Bool {
+    guard let s = state?.lowercased() else { return false }
+    return s.contains("work") || s.contains("run") || s.contains("active") || s.contains("busy")
+}
+
+func stateColorFor(_ state: String?) -> Color {
+    guard let s = state?.lowercased(), !s.isEmpty else { return OrcaPalette.dim }
+    if isWorkingState(s) { return OrcaPalette.lime }
+    if s.contains("error") || s.contains("fail") || s.contains("dead") { return OrcaPalette.red }
+    if s.contains("wait") || s.contains("paus") || s.contains("queue") || s.contains("idle") { return OrcaPalette.orange }
+    if s.contains("done") { return Color.white.opacity(0.55) }
+    return OrcaPalette.dim
+}
+
+struct AgentRowView: View {
+    let agent: Agent
+    @State private var pulse = false
+
+    private var working: Bool { isWorkingState(agent.state) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Circle()
+                .fill(stateColorFor(agent.state))
+                .frame(width: 6, height: 6)
+                .padding(.top, 4)
+                .scaleEffect(working && pulse ? 1.4 : 1)
+                .opacity(working && pulse ? 0.6 : 1)
+                .onAppear {
+                    if working {
+                        withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { pulse = true }
+                    }
+                }
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text(agent.agent ?? "agent")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                    if let kind = agent.kind, !kind.isEmpty {
+                        Text(kind.uppercased())
+                            .font(.system(size: 7, weight: .bold, design: .monospaced))
+                            .foregroundStyle(OrcaPalette.dim)
+                    }
+                }
+                Text((agent.state ?? "").uppercased())
+                    .font(.system(size: 8.5, design: .monospaced))
+                    .foregroundStyle(stateColorFor(agent.state))
+                if let msg = agent.lastAssistantMessage, !msg.isEmpty {
+                    Text(msg)
+                        .font(.system(size: 9))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Text(relTimeText(agent.updatedAt))
+                .font(.system(size: 8.5, design: .monospaced))
+                .foregroundStyle(OrcaPalette.dim)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct AgentDetailView: View {
+    let agent: Agent
+    var onRefresh: () -> Void = {}
+
+    private var updatedText: String {
+        guard let ts = agent.updatedAt else { return "—" }
+        let d = Date(timeIntervalSince1970: ts / 1000)
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return "\(relTimeText(ts)) · \(f.string(from: d))"
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 7) {
-                header
+            VStack(alignment: .leading, spacing: 8) {
+                Text((agent.workspace ?? "AGENTS").uppercased())
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.orange)
+                    .tracking(1)
+
+                Text(agent.agent ?? "agent")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+
+                Text((agent.state ?? "UNKNOWN").uppercased())
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(stateColorFor(agent.state))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+
                 Rectangle()
                     .fill(OrcaPalette.orange.opacity(0.65))
                     .frame(height: 1)
 
-                HStack(spacing: 4) {
-                    Text("\(agents.count) AGENTS")
-                        .foregroundStyle(.white)
-                    Text("·")
+                detailRow("KIND", agent.kind ?? "—")
+                detailRow("SESSION", String(agent.orcaSessionId.prefix(8)) + "…")
+                detailRow("UPDATED", updatedText)
+
+                Text("LAST MESSAGE")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.orange)
+                    .tracking(1)
+                    .padding(.top, 2)
+                if let msg = agent.lastAssistantMessage, !msg.isEmpty {
+                    Text(msg)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color.white.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                } else {
+                    Text("—")
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(OrcaPalette.dim)
-                    Text("\(workingCount) WORKING")
-                        .foregroundStyle(OrcaPalette.lime)
-                }
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-
-                if !errorText.isEmpty {
-                    Text(errorText)
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.red)
-                }
-
-                ForEach(groupedWorkspaces, id: \.self) { ws in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(ws.uppercased())
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(OrcaPalette.orange)
-                                .tracking(1)
-                            Spacer()
-                            Text("\(agentsIn(ws).count)")
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundStyle(OrcaPalette.dim)
-                        }
-                        ForEach(agentsIn(ws)) { a in
-                            agentRow(a)
-                        }
-                    }
-                    .padding(.top, 3)
                 }
 
                 Button {
-                    Task { await fetchStatus() }
+                    WKInterfaceDevice.current().play(.click)
+                    onRefresh()
                 } label: {
-                    Text(refreshing ? "LINKING…" : "REFRESH")
+                    Text("REFRESH DATA")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(OrcaPalette.orange)
                         .frame(maxWidth: .infinity)
@@ -795,25 +882,146 @@ struct WatchStatusView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 5)
-
-                Button {
-                    onReplay()
-                } label: {
-                    Text("REPLAY BOOT ↺")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(OrcaPalette.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
+        }
+        .background(Color.black)
+        .scrollIndicators(.hidden)
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .foregroundStyle(OrcaPalette.dim)
+                .tracking(1)
+            Spacer()
+            Text(value)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.white)
+        }
+    }
+}
+
+struct WatchStatusView: View {
+    var onReplay: () -> Void = {}
+    @State private var agents: [Agent] = []
+    @State private var online = false
+    @State private var errorText: String = ""
+    @State private var refreshing = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 7) {
+                    header
+                    Rectangle()
+                        .fill(OrcaPalette.orange.opacity(0.65))
+                        .frame(height: 1)
+
+                    HStack(spacing: 4) {
+                        Text("\(agents.count) AGENTS")
+                            .foregroundStyle(.white)
+                        Text("·")
+                            .foregroundStyle(OrcaPalette.dim)
+                        Text("\(workingCount) WORKING")
+                            .foregroundStyle(OrcaPalette.lime)
+                        Text("·")
+                            .foregroundStyle(OrcaPalette.dim)
+                        Text("\(groupedWorkspaces.count) BOTS")
+                            .foregroundStyle(OrcaPalette.orange)
+                    }
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+
+                    if !errorText.isEmpty {
+                        Text(errorText)
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(OrcaPalette.red)
+                    }
+
+                    if online && agents.isEmpty {
+                        VStack(spacing: 5) {
+                            Text("NO TARGET AGENTS")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(OrcaPalette.dim)
+                                .tracking(2)
+                            Text("CHECK BRIDGE TARGET_BOTS")
+                                .font(.system(size: 8, design: .monospaced))
+                                .foregroundStyle(OrcaPalette.dim)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                    }
+
+                    ForEach(groupedWorkspaces, id: \.self) { ws in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(ws.uppercased())
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(OrcaPalette.orange)
+                                    .tracking(1)
+                                Spacer()
+                                if agentsIn(ws).contains(where: { isWorkingState($0.state) }) {
+                                    Circle()
+                                        .fill(OrcaPalette.lime)
+                                        .frame(width: 6, height: 6)
+                                }
+                                Text("\(agentsIn(ws).count)")
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundStyle(OrcaPalette.dim)
+                            }
+                            ForEach(agentsIn(ws)) { a in
+                                NavigationLink {
+                                    AgentDetailView(agent: a, onRefresh: { Task { await fetchStatus() } })
+                                } label: {
+                                    AgentRowView(agent: a)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.top, 3)
+                    }
+
+                    Button {
+                        WKInterfaceDevice.current().play(.click)
+                        Task { await fetchStatus() }
+                    } label: {
+                        Text(refreshing ? "LINKING…" : "REFRESH")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(OrcaPalette.orange)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(OrcaPalette.orange, lineWidth: 1.2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 5)
+
+                    Button {
+                        WKInterfaceDevice.current().play(.directionUp)
+                        onReplay()
+                    } label: {
+                        Text("REPLAY BOOT ↺")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(OrcaPalette.dim)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
+            }
+            .background(Color.black)
+            .scrollIndicators(.hidden)
         }
         .background(Color.black)
         .task { await fetchStatus() }
@@ -846,30 +1054,8 @@ struct WatchStatusView: View {
         }
     }
 
-    private func agentRow(_ a: Agent) -> some View {
-        HStack(alignment: .top, spacing: 7) {
-            Circle()
-                .fill(stateColor(a.state))
-                .frame(width: 6, height: 6)
-                .padding(.top, 4)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(a.agent ?? "agent")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text((a.state ?? "").uppercased())
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(stateColor(a.state))
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 5)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-    }
-
     private var workingCount: Int {
-        agents.filter { isWorking($0.state) }.count
+        agents.filter { isWorkingState($0.state) }.count
     }
 
     private var groupedWorkspaces: [String] {
@@ -887,20 +1073,6 @@ struct WatchStatusView: View {
 
     private func agentsIn(_ ws: String) -> [Agent] {
         agents.filter { ($0.workspace ?? "AGENTS") == ws }
-    }
-
-    private func isWorking(_ state: String?) -> Bool {
-        guard let s = state?.lowercased() else { return false }
-        return s.contains("work") || s.contains("run") || s.contains("active") || s.contains("busy")
-    }
-
-    private func stateColor(_ state: String?) -> Color {
-        guard let s = state?.lowercased(), !s.isEmpty else { return OrcaPalette.dim }
-        if isWorking(s) { return OrcaPalette.lime }
-        if s.contains("error") || s.contains("fail") || s.contains("dead") { return OrcaPalette.red }
-        if s.contains("wait") || s.contains("paus") || s.contains("queue") || s.contains("idle") { return OrcaPalette.orange }
-        if s.contains("done") { return Color.white.opacity(0.55) }
-        return OrcaPalette.dim
     }
 
     func fetchStatus() async {
