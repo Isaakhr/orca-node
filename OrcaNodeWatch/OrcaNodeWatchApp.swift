@@ -62,7 +62,7 @@ final class BootSfx: ObservableObject {
         guard let engine, let player, engine.isRunning,
               let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1) else { return }
         let frames = AVAudioFrameCount(44100 * dur)
-        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, capacity: frames),
+        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frames),
               let ch = buf.floatChannelData else { return }
         buf.frameLength = frames
         var phase = 0.0
@@ -85,7 +85,7 @@ final class BootSfx: ObservableObject {
         guard let engine, let player, engine.isRunning,
               let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1) else { return }
         let frames = AVAudioFrameCount(44100 * dur)
-        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, capacity: frames),
+        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frames),
               let ch = buf.floatChannelData else { return }
         buf.frameLength = frames
         for i in 0..<Int(frames) {
