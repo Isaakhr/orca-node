@@ -126,5 +126,7 @@ references; ONI-specific envelope analysis is a TODO in the roadmap.)
 | ONI | `#ff2f2f` red | boot variant, errors, SYS BREACH | Alerts |
 | Alignment | `#b8ff00` lime | radar alignment, LIVE states | Ok/connected |
 
+> Synthesis into our own house style: [`style-system.md`](style-system.md).
+
 *Independent, unofficial study. ONI/MONOLITH/O.R.C.A are Dan Neuenhaus's
 works; this document is commentary/analysis for an original implementation.*

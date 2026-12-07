@@ -61,18 +61,18 @@ the bridge over your private Tailscale network.
 
 ## Art direction
 
-Two sibling themes distilled from the references — full frame-by-frame
-breakdown in [`docs/art-style.md`](docs/art-style.md):
+One house style — **ORCA NODE style** — mixing the two references:
+Monolith contributes structure (orange signal color, split login,
+menu bars, manifest density, yard counters); ONI contributes atmosphere
+(red alert mode, pixel emblems, dot-matrix resolves, barcode wipes,
+draw-then-fill assemblies). Full spec: [`docs/style-system.md`](docs/style-system.md) ·
+frame study: [`docs/art-style.md`](docs/art-style.md).
 
-| Theme | Accent | Used for |
-|---|---|---|
-| **MONOLITH** | signal orange `#ff6a00` on near-black | primary UI, selection, login |
-| **ONI** | alert red `#ff2f2f` on black-red horizon glow | boot variants, errors, SYS BREACH |
-| **Alignment** | lime `#b8ff00` | radar alignment, LIVE/ONLINE states |
-
-Shared grammar: hairline panels with notched corners, pixel/dot-matrix
-glyphs, tiny letterspaced mono micro-labels, sequential mechanical builds
-(draw → fill → lock), confident holds. No rounded-corner SaaS look, ever.
+- **Orange** = primary/selected/action · **Red** = boot/alert/error ·
+  **Lime** = aligned/live · **White** = neutral data
+- Hairline notched panels, pixel blocks only for glyphs/segments,
+  letterspaced micro-mono labels, sequential mechanical builds
+  (draw → fill → lock), confident holds. No rounded-corner SaaS look, ever.
 
 ## Architecture
 
@@ -105,7 +105,8 @@ node bridge/server.mjs                 # reads bridge/.env
 
 - [ ] Public v0.1: cleaned bridge + panel (no secrets, no bundled media)
 - [ ] Watch-browser layout polish (44mm) + wrist/off setup guide
-- [ ] Theme switch: MONOLITH ⇄ ONI ⇄ alignment accents
+- [ ] Ship the ORCA NODE style system in-panel (tokens, ONI inserts,
+      theme switch MONOLITH ⇄ ONI)
 - [ ] Native watch app exploration (SwiftUI + WidgetKit complications) — needs a Mac
 - [ ] SFX guidelines: map your own pack to beats (see art-style doc)
 
