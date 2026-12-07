@@ -101,6 +101,23 @@ node bridge/server.mjs                 # reads bridge/.env
 # Panel:  https://<tailscale-name>:8443/?token=<your-token>
 ```
 
+## Native app build (no local Mac required)
+
+Every push builds an **unsigned IPA** (iPhone app + embedded watch app) on
+GitHub Actions' macOS runners — XcodeGen project, Xcode 16.2 pinned
+(current Xcode dropped the legacy watch product types; see
+`project.yml`). Download the `OrcaNode-unsigned-ipa` artifact from the run,
+then:
+
+- **AltStore / SideStore (free):** enable Developer Mode on the iPhone,
+  sideload the IPA (AltServer on your PC re-signs locally, 7-day refresh).
+  The watch app installs alongside from the paired phone.
+- **TestFlight (paid):** with an Apple Developer account, sign in CI and
+  ship via TestFlight instead.
+
+The iOS app is a WebView wrapper for the panel (bridge URL + token are
+editable in-app); the watch app shows live agent status from `/api/agents`.
+
 ## Roadmap
 
 - [ ] Public v0.1: cleaned bridge + panel (no secrets, no bundled media)
