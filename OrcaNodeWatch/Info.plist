@@ -33,5 +33,22 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>Icon-48@2x</string>
+				<string>Icon-55@2x</string>
+				<string>Icon-58@2x</string>
+				<string>Icon-60@2x</string>
+				<string>Icon-87@2x</string>
+				<string>Icon-98@2x</string>
+			</array>
+			<key>UIPrerenderedIcon</key>
+			<false/>
+		</dict>
+	</dict>
 </dict>
 </plist>
