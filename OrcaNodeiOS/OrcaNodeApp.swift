@@ -118,6 +118,7 @@ struct LogoMark: View {
             barPath(bar3)
         }
         .frame(width: width, height: width * 84 / 96)
+        .shadow(color: OrcaPalette.orange.opacity(0.35), radius: 6)
     }
 
     private func barPath(_ pts: [(CGFloat, CGFloat)]) -> some View {

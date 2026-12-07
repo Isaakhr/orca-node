@@ -79,6 +79,7 @@ struct LogoMark: View {
             barPath(bar3)
         }
         .frame(width: width, height: width * 84 / 96)
+        .shadow(color: OrcaPalette.orange.opacity(0.35), radius: 6)
     }
 
     private func barPath(_ pts: [(CGFloat, CGFloat)]) -> some View {
@@ -146,6 +147,8 @@ struct WatchBootView: View {
     @State private var driftGo = false
     @State private var stage = 0   // 0 logo · 1 login · 2 align · 3 wordmark · 4 retrieve
     @State private var bangOn = false
+    @State private var fieldsOn = 0
+    @State private var stampOn = false
     @State private var loginUser = ""
     @State private var loginDots = 0
     @State private var loginNode = ""
@@ -217,7 +220,8 @@ struct WatchBootView: View {
                             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
                     }
                 }
-                .frame(height: 118)
+                .frame(height: 122)
+                .offset(y: -4)
                 .animation(.easeInOut(duration: 0.32), value: stage)
 
                 Spacer(minLength: 0)
@@ -283,6 +287,7 @@ struct WatchBootView: View {
         }
         .fill(OrcaPalette.orange)
         .frame(width: w, height: w * 84 / 96)
+        .shadow(color: OrcaPalette.orange.opacity(barsOn > idx ? 0.4 : 0), radius: 5)
         .opacity(barsOn > idx ? 1 : 0)
         .scaleEffect(barsOn > idx ? 1 : 0.7)
     }
@@ -301,6 +306,21 @@ struct WatchBootView: View {
             }
             .offset(x: driftGo ? 36 : -36, y: driftGo ? 14 : -14)
             .opacity(burstOn ? 0 : 0.9)
+            .onAppear {
+                withAnimation(.linear(duration: 1.7)) { driftGo = true }
+            }
+
+            VStack(spacing: 2) {
+                ForEach(0..<3, id: \.self) { _ in
+                    HStack(spacing: 2) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            Rectangle().fill(Color.white.opacity(0.45)).frame(width: 2, height: 2)
+                        }
+                    }
+                }
+            }
+            .offset(x: driftGo ? -30 : 30, y: driftGo ? -10 : 10)
+            .opacity(burstOn ? 0 : 0.55)
             .onAppear {
                 withAnimation(.linear(duration: 1.7)) { driftGo = true }
             }
@@ -385,15 +405,22 @@ struct WatchBootView: View {
             // orange panel
             VStack(alignment: .leading, spacing: 5) {
                 loginField("USER", loginUser)
+                    .offset(x: fieldsOn > 0 ? 0 : 16)
+                    .opacity(fieldsOn > 0 ? 1 : 0)
                 loginField("PASSWORD", String(repeating: "•", count: loginDots))
+                    .offset(x: fieldsOn > 1 ? 0 : 16)
+                    .opacity(fieldsOn > 1 ? 1 : 0)
                 loginField("NODE", loginNode)
+                    .offset(x: fieldsOn > 2 ? 0 : 16)
+                    .opacity(fieldsOn > 2 ? 1 : 0)
                 Text("LOGIN")
                     .font(.system(size: 8, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(linked ? .black : .white)
                     .tracking(3)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
-                    .background(Color.black)
+                    .background(linked ? OrcaPalette.lime : Color.black)
+                    .opacity(fieldsOn > 2 ? 1 : 0)
                 Text(linked ? "LINK ESTABLISHED" : "ESTABLISHING LINK…")
                     .font(.system(size: 7, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.black.opacity(0.75))
@@ -444,6 +471,14 @@ struct WatchBootView: View {
                 ZStack {
                     Circle().fill(Color(red: 0.04, green: 0.06, blue: 0.03)).frame(width: 58, height: 58)
                     RadarSweep(size: 54)
+                    if alignStep >= 3 {
+                        Circle().fill(OrcaPalette.lime).frame(width: 5, height: 5)
+                            .offset(x: 14, y: -10)
+                    }
+                    if alignStep >= 6 {
+                        Circle().fill(OrcaPalette.orange).frame(width: 5, height: 5)
+                            .offset(x: -12, y: 12)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("RADAR ALIGN")
@@ -490,6 +525,8 @@ struct WatchBootView: View {
                     .background(Color.black)
                     .rotationEffect(.degrees(-4))
                     .offset(y: 8)
+                    .scaleEffect(stampOn ? 1 : 0.4)
+                    .opacity(stampOn ? 1 : 0)
             }
         }
     }
@@ -505,6 +542,8 @@ struct WatchBootView: View {
                     .offset(y: wordLetters > idx ? 0 : 4)
             }
         }
+        .tracking(wordLetters >= 8 ? 5 : 1)
+        .animation(.easeOut(duration: 0.4), value: wordLetters)
         .scaleEffect(wordShrink ? 0.82 : 1)
         .opacity(wordShrink ? 0.55 : 1)
     }
@@ -528,6 +567,7 @@ struct WatchBootView: View {
                         Rectangle()
                             .fill(Double(i) < Double(pct) / 100.0 * 24.0 ? OrcaPalette.lime : Color.white.opacity(0.14))
                             .frame(width: 4.5, height: 6)
+                            .scaleEffect(Double(i) < Double(pct) / 100.0 * 24.0 ? 1 : 0.7)
                     }
                 }
             }
@@ -620,7 +660,12 @@ struct WatchBootView: View {
         sfx.impact()
         await nap(420)
         pct = 42
-        await nap(280)
+        await nap(200)
+        for f in 1...3 {
+            if !alive() { return }
+            withAnimation(.easeOut(duration: 0.25)) { fieldsOn = f }
+            await nap(150)
+        }
 
         // typing: USER / PASSWORD / NODE
         for ch in "ADMIN_01480" {
@@ -665,6 +710,7 @@ struct WatchBootView: View {
             await nap(280)
         }
         locked = true
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { stampOn = true }
         sfx.lock()
         pct = 92
         await nap(650)
@@ -800,10 +846,10 @@ struct AgentRowView: View {
                 .font(.system(size: 8.5, design: .monospaced))
                 .foregroundStyle(OrcaPalette.dim)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -921,19 +967,11 @@ struct WatchStatusView: View {
                         .fill(OrcaPalette.orange.opacity(0.65))
                         .frame(height: 1)
 
-                    HStack(spacing: 4) {
-                        Text("\(agents.count) AGENTS")
-                            .foregroundStyle(.white)
-                        Text("·")
-                            .foregroundStyle(OrcaPalette.dim)
-                        Text("\(workingCount) WORKING")
-                            .foregroundStyle(OrcaPalette.lime)
-                        Text("·")
-                            .foregroundStyle(OrcaPalette.dim)
-                        Text("\(groupedWorkspaces.count) BOTS")
-                            .foregroundStyle(OrcaPalette.orange)
+                    HStack(spacing: 6) {
+                        statBlock("\(agents.count)", "AGENTS", .white)
+                        statBlock("\(workingCount)", "WORKING", OrcaPalette.lime)
+                        statBlock("\(groupedWorkspaces.count)", "BOTS", OrcaPalette.orange)
                     }
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
 
                     if !errorText.isEmpty {
                         Text(errorText)
@@ -969,8 +1007,11 @@ struct WatchStatusView: View {
                                         .frame(width: 6, height: 6)
                                 }
                                 Text("\(agentsIn(ws).count)")
-                                    .font(.system(size: 9, design: .monospaced))
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
                                     .foregroundStyle(OrcaPalette.dim)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
                             }
                             ForEach(agentsIn(ws)) { a in
                                 NavigationLink {
@@ -1018,13 +1059,30 @@ struct WatchStatusView: View {
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
             }
             .background(Color.black)
             .scrollIndicators(.hidden)
         }
         .background(Color.black)
         .task { await fetchStatus() }
+    }
+
+    private func statBlock(_ value: String, _ label: String, _ color: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundStyle(color)
+            Text(label)
+                .font(.system(size: 7, design: .monospaced))
+                .foregroundStyle(OrcaPalette.dim)
+                .tracking(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
     private var header: some View {
