@@ -23,6 +23,7 @@ targets:
         INFOPLIST_FILE: OrcaNodeWatch/Info.plist
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   OrcaNodeiOS:
     type: application
     platform: iOS
@@ -37,3 +38,4 @@ targets:
         INFOPLIST_FILE: OrcaNodeiOS/Info.plist
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
