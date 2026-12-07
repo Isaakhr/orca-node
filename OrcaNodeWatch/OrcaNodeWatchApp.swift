@@ -1,4 +1,6 @@
 import SwiftUI
+import AVFoundation
+import WatchKit
 
 enum OrcaPalette {
     static let orange = Color(red: 1.0, green: 0.42, blue: 0.0)      // #FF6A00
@@ -35,6 +37,94 @@ struct AgentsResponse: Codable {
     }
 }
 
+/// Synthesized boot SFX (no bundled audio assets) + wrist haptics per beat.
+final class BootSfx: ObservableObject {
+    private var engine: AVAudioEngine?
+    private var player: AVAudioPlayerNode?
+
+    func unlock() {
+        if engine != nil { return }
+        do {
+            let e = AVAudioEngine()
+            let p = AVAudioPlayerNode()
+            e.attach(p)
+            e.connect(p, to: e.mainMixerNode, format: nil)
+            try e.start()
+            engine = e
+            player = p
+        } catch {
+            engine = nil
+            player = nil
+        }
+    }
+
+    private func tone(freq: Double, dur: Double, gain: Float, slideTo: Double? = nil) {
+        guard let engine, let player, engine.isRunning,
+              let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1) else { return }
+        let frames = AVAudioFrameCount(44100 * dur)
+        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, capacity: frames),
+              let ch = buf.floatChannelData else { return }
+        buf.frameLength = frames
+        var phase = 0.0
+        for i in 0..<Int(frames) {
+            let f: Double
+            if let slideTo {
+                f = freq + (slideTo - freq) * (Double(i) / Double(frames))
+            } else {
+                f = freq
+            }
+            phase += 2 * Double.pi * f / 44100.0
+            let env = 1.0 - Double(i) / Double(frames)
+            ch[i] = Float(sin(phase) * Double(gain) * env)
+        }
+        player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
+        if !player.isPlaying { player.play() }
+    }
+
+    private func noise(dur: Double, gain: Float) {
+        guard let engine, let player, engine.isRunning,
+              let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1) else { return }
+        let frames = AVAudioFrameCount(44100 * dur)
+        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, capacity: frames),
+              let ch = buf.floatChannelData else { return }
+        buf.frameLength = frames
+        for i in 0..<Int(frames) {
+            let env = 1.0 - Double(i) / Double(frames)
+            ch[i] = Float.random(in: -1...1) * gain * Float(env)
+        }
+        player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
+        if !player.isPlaying { player.play() }
+    }
+
+    func tick() {
+        tone(freq: 880, dur: 0.05, gain: 0.10)
+        WKInterfaceDevice.current().play(.click)
+    }
+
+    func glitch() {
+        noise(dur: 0.22, gain: 0.16)
+        WKInterfaceDevice.current().play(.notification)
+    }
+
+    func impact() {
+        tone(freq: 170, dur: 0.30, gain: 0.28, slideTo: 52)
+        WKInterfaceDevice.current().play(.success)
+    }
+
+    func enter() {
+        tone(freq: 660, dur: 0.07, gain: 0.12)
+        tone(freq: 990, dur: 0.10, gain: 0.12)
+        WKInterfaceDevice.current().play(.click)
+    }
+
+    func lock() {
+        tone(freq: 520, dur: 0.08, gain: 0.14)
+        tone(freq: 780, dur: 0.08, gain: 0.14)
+        tone(freq: 1170, dur: 0.16, gain: 0.14)
+        WKInterfaceDevice.current().play(.success)
+    }
+}
+
 struct LogoMark: View {
     var width: CGFloat = 58
 
@@ -58,6 +148,7 @@ struct LogoMark: View {
 }
 
 struct RadarSweep: View {
+    var size: CGFloat = 84
     @State private var angle: Double = 0
 
     var body: some View {
@@ -65,25 +156,25 @@ struct RadarSweep: View {
             ForEach([1.0, 0.66, 0.33], id: \.self) { s in
                 Circle()
                     .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                    .frame(width: 84 * s, height: 84 * s)
+                    .frame(width: size * s, height: size * s)
             }
             Rectangle()
                 .fill(Color.white.opacity(0.10))
-                .frame(width: 84, height: 1)
+                .frame(width: size, height: 1)
             Rectangle()
                 .fill(Color.white.opacity(0.10))
-                .frame(width: 1, height: 84)
+                .frame(width: 1, height: size)
             Circle()
                 .trim(from: 0, to: 0.22)
                 .fill(OrcaPalette.orange.opacity(0.75))
-                .frame(width: 84, height: 84)
+                .frame(width: size, height: size)
                 .rotationEffect(.degrees(angle))
             Circle()
                 .fill(OrcaPalette.lime)
                 .frame(width: 5, height: 5)
-                .offset(x: 26, y: -14)
+                .offset(x: size * 0.31, y: -size * 0.17)
         }
-        .frame(width: 84, height: 84)
+        .frame(width: size, height: size)
         .onAppear {
             withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) {
                 angle = 360
@@ -94,71 +185,327 @@ struct RadarSweep: View {
 
 struct WatchBootView: View {
     @Binding var done: Bool
-    @State private var step = 0
-    @State private var wordmarkOn = false
+    @StateObject private var sfx = BootSfx()
+    @State private var startDate = Date()
+    @State private var microCount = 0
+    @State private var barsOn = 0
+    @State private var glitching = false
+    @State private var stage = 0   // 0 logo · 1 bang · 2 login · 3 align · 4 wordmark · 5 retrieve
+    @State private var loginUser = ""
+    @State private var loginDots = 0
+    @State private var loginNode = ""
+    @State private var linked = false
+    @State private var alignStep = 0
+    @State private var locked = false
+    @State private var wordmarkLetters = 0
+    @State private var pct = 0
 
-    private let lines = [
-        "SYS_INITIALISING",
-        "NEURAL LINK ....... OK",
-        "UPLINK ORCA NODE .. OK",
-        "AGENT BUS ......... OK",
+    private let microLines = [
+        "MONOLITH SYSTEMS // TERMINAL_06",
+        "BUILD 1.0.0 ............ OK",
+        "NEURAL LINK ............ OK",
+        "UPLINK ORCA NODE ....... OK",
+    ]
+    private let alignSteps: [(String, String)] = [
+        ("SCANNING SECTOR 01", "AZ 014.2 EL 31.4"),
+        ("CALIBRATING ARRAY 02", "AZ 028.7 EL 29.8"),
+        ("RESOLVING FREQ 03", "AZ 041.5 EL 27.1"),
+        ("PHASE ALIGNMENT 04", "AZ 056.9 EL 24.6"),
+        ("NARROWING SIGNAL 05", "AZ 063.3 EL 22.0"),
+        ("TRACKING NODE 06", "AZ 071.8 EL 19.7"),
+        ("CONFIRMING ASSET 07", "AZ 074.2 EL 18.3"),
+        ("EXTRACTION VECTOR 08", "AZ 075.0 EL 18.0"),
     ]
 
     var body: some View {
-        VStack(spacing: 7) {
-            Text("MONOLITH SYSTEMS // TERMINAL_06")
-                .font(.system(size: 7, design: .monospaced))
-                .foregroundStyle(OrcaPalette.dim)
-                .tracking(1)
-                .opacity(step >= 0 ? 1 : 0)
-
-            LogoMark(width: 56)
-                .opacity(wordmarkOn ? 1 : 0)
-                .offset(y: wordmarkOn ? 0 : 6)
-
-            HStack(spacing: 3) {
-                Text("ORCA")
-                    .foregroundStyle(OrcaPalette.orange)
-                Text("NODE")
-                    .foregroundStyle(.white)
-            }
-            .font(.system(size: 19, weight: .bold, design: .monospaced))
-            .tracking(4)
-            .opacity(wordmarkOn ? 1 : 0)
-
-            RadarSweep()
-                .opacity(wordmarkOn ? 1 : 0)
-
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+        VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(Array(microLines.enumerated()), id: \.offset) { idx, line in
                     Text(line)
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(idx == 0 ? OrcaPalette.red : Color.white.opacity(0.85))
-                        .tracking(0.5)
-                        .opacity(step > idx ? 1 : 0)
+                        .font(.system(size: 7, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .opacity(microCount > idx ? 1 : 0)
                 }
             }
-            .frame(width: 150, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            ZStack {
+                switch stage {
+                case 0: logoStage
+                case 1: bangStage
+                case 2: loginStage
+                case 3: alignStage
+                case 4: wordmarkStage
+                default: retrieveStage
+                }
+            }
+            .frame(height: 118)
+
+            HStack {
+                Text(phaseLabel)
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.dim)
+                Spacer()
+                Text("\(pct)%")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.lime)
+            }
         }
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
         .contentShape(Rectangle())
         .onTapGesture {
-            withAnimation(.easeOut(duration: 0.3)) { done = true }
-        }
-        .task {
-            try? await Task.sleep(nanoseconds: 150_000_000)
-            withAnimation(.easeOut(duration: 0.35)) { wordmarkOn = true }
-            for i in lines.indices {
-                try? await Task.sleep(nanoseconds: 420_000_000)
-                if done { return }
-                withAnimation(.easeIn(duration: 0.18)) { step = i + 1 }
-            }
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            if !done {
-                withAnimation(.easeOut(duration: 0.35)) { done = true }
+            if Date().timeIntervalSince(startDate) > 1.5 {
+                withAnimation(.easeOut(duration: 0.3)) { done = true }
             }
         }
+        .task { await runSequence() }
+    }
+
+    private var phaseLabel: String {
+        switch stage {
+        case 0: return "MONOLITH"
+        case 1: return "INCOMING"
+        case 2: return linked ? "HANDSHAKE" : "LOGIN"
+        case 3: return locked ? "LOCKED" : "RADAR ALIGNING"
+        case 4: return "ORCA NODE"
+        default: return "RETRIEVING DATA"
+        }
+    }
+
+    private var logoStage: some View {
+        VStack(spacing: 5) {
+            HStack(alignment: .bottom, spacing: 6) {
+                barView(on: barsOn > 0, h: 44, color: Color(red: 0.93, green: 0.95, blue: 0.92))
+                barView(on: barsOn > 1, h: 28, color: OrcaPalette.orange, dy: 5)
+                barView(on: barsOn > 2, h: 44, color: Color(red: 0.93, green: 0.95, blue: 0.92))
+            }
+            .opacity(glitching ? 0.35 : 1)
+            .offset(x: glitching ? 2 : 0)
+            Text("MONOLITH")
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .tracking(5)
+                .foregroundStyle(.white)
+                .opacity(barsOn > 2 ? 1 : 0)
+        }
+    }
+
+    private func barView(on: Bool, h: CGFloat, color: Color, dy: CGFloat = 0) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(color)
+            .frame(width: 17, height: h)
+            .offset(y: dy)
+            .opacity(on ? 1 : 0)
+            .scaleEffect(on ? 1 : 0.6)
+    }
+
+    private var bangStage: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(OrcaPalette.red)
+                .frame(width: 56, height: 56)
+            Text("!")
+                .font(.system(size: 34, weight: .black, design: .monospaced))
+                .foregroundStyle(.white)
+        }
+        .scaleEffect(1.15)
+    }
+
+    private var loginStage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            loginRow("USER", loginUser)
+            loginRow("PASSWORD", String(repeating: "•", count: loginDots))
+            loginRow("NODE", loginNode)
+            Text(linked ? "LINK ESTABLISHED — WELCOME, ADMIN" : "ESTABLISHING SECURE LINK…")
+                .font(.system(size: 8, design: .monospaced))
+                .foregroundStyle(linked ? OrcaPalette.lime : OrcaPalette.dim)
+                .padding(.top, 2)
+        }
+        .frame(width: 158, alignment: .leading)
+        .padding(9)
+        .background(Color(red: 0.07, green: 0.07, blue: 0.08))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+    }
+
+    private func loginRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(label)
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .foregroundStyle(OrcaPalette.orange)
+                .frame(width: 58, alignment: .leading)
+            Text(value.isEmpty ? " " : value)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.white)
+        }
+    }
+
+    private var alignStage: some View {
+        VStack(spacing: 5) {
+            RadarSweep(size: 62)
+            if alignStep > 0, alignSteps.indices.contains(alignStep - 1) {
+                Text(locked ? "SIGNAL RECEIVED // ASSET LOCATED" : alignSteps[alignStep - 1].0)
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .foregroundStyle(locked ? OrcaPalette.lime : .white)
+                    .tracking(0.5)
+                Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : alignSteps[alignStep - 1].1)
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(OrcaPalette.dim)
+            }
+            if locked {
+                Text("ASSET LOCATED")
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(OrcaPalette.lime)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            }
+        }
+    }
+
+    private var wordmarkStage: some View {
+        HStack(spacing: 4) {
+            ForEach(Array("ORCA NODE".enumerated()), id: \.offset) { idx, ch in
+                Text(String(ch))
+                    .font(.system(size: 21, weight: .black, design: .monospaced))
+                    .foregroundStyle(idx < 4 ? OrcaPalette.orange : .white)
+                    .opacity(wordmarkLetters > idx ? 1 : 0)
+                    .offset(y: wordmarkLetters > idx ? 0 : 5)
+            }
+        }
+    }
+
+    private var retrieveStage: some View {
+        VStack(spacing: 7) {
+            Text("RETRIEVING TELEMETRY")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.8))
+                .tracking(2)
+            HStack(spacing: 3) {
+                ForEach(0..<16, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Double(i) < Double(pct) / 100.0 * 16.0 ? OrcaPalette.lime : Color.white.opacity(0.14))
+                        .frame(width: 8, height: 5)
+                }
+            }
+            Text("ORCA NODE BUILD 1.0.0")
+                .font(.system(size: 7, design: .monospaced))
+                .foregroundStyle(OrcaPalette.dim)
+                .tracking(1)
+        }
+    }
+
+    private func nap(_ ms: UInt64) async {
+        try? await Task.sleep(nanoseconds: ms * 1_000_000)
+    }
+
+    private func alive() -> Bool {
+        !done && !Task.isCancelled
+    }
+
+    private func runSequence() async {
+        startDate = Date()
+        sfx.unlock()
+
+        // microtext + bars build-in
+        for i in 1...4 {
+            if !alive() { return }
+            microCount = i
+            if i >= 2 {
+                barsOn = i - 1
+                sfx.tick()
+            }
+            await nap(150)
+        }
+        if !alive() { return }
+        barsOn = 3
+        await nap(320)
+
+        // glitch flicker
+        if !alive() { return }
+        sfx.glitch()
+        for _ in 0..<3 {
+            glitching.toggle()
+            await nap(70)
+        }
+        glitching = false
+        await nap(240)
+
+        // bang
+        if !alive() { return }
+        withAnimation(.easeOut(duration: 0.15)) { stage = 1 }
+        sfx.impact()
+        pct = 24
+        await nap(520)
+
+        // login typing
+        if !alive() { return }
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 2 }
+        pct = 42
+        for ch in "ADMIN_01480" {
+            if !alive() { return }
+            loginUser.append(ch)
+            await nap(48)
+        }
+        sfx.tick()
+        for d in 1...8 {
+            if !alive() { return }
+            loginDots = d
+            await nap(65)
+        }
+        for ch in "TERMINAL_06" {
+            if !alive() { return }
+            loginNode.append(ch)
+            await nap(48)
+        }
+        pct = 60
+        linked = true
+        sfx.enter()
+        await nap(650)
+
+        // radar alignment
+        if !alive() { return }
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 3 }
+        pct = 68
+        for i in 1...8 {
+            if !alive() { return }
+            alignStep = i
+            sfx.tick()
+            pct = 68 + i * 3
+            await nap(270)
+        }
+        locked = true
+        sfx.lock()
+        pct = 92
+        await nap(650)
+
+        // wordmark resolve
+        if !alive() { return }
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 4 }
+        for i in 1...9 {
+            if !alive() { return }
+            withAnimation(.easeOut(duration: 0.15)) { wordmarkLetters = i }
+            await nap(80)
+        }
+        sfx.impact()
+        await nap(550)
+
+        // retrieving segments
+        if !alive() { return }
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 5 }
+        var p = 0
+        while p < 100 {
+            if !alive() { return }
+            p = min(100, p + 7)
+            pct = p
+            if p % 28 < 7 { sfx.tick() }
+            await nap(65)
+        }
+        await nap(380)
+        if !alive() { return }
+        sfx.enter()
+        withAnimation(.easeOut(duration: 0.35)) { done = true }
     }
 }
 
