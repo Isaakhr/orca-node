@@ -37,102 +37,27 @@ struct AgentsResponse: Codable {
     }
 }
 
-/// Synthesized boot SFX via AVPlayer on generated wav files (no bundled
-/// audio assets, no AVAudioEngine) + wrist haptics per beat.
+/// Boot feedback: wrist haptics only by request (no audible audio).
 final class BootSfx: ObservableObject {
-    private var players: [String: AVPlayer] = [:]
-
-    func unlock() {
-        if !players.isEmpty { return }
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {}
-        players["tick"] = makePlayer(name: "tick.wav", dur: 0.07) { t, end in
-            sin(2 * Double.pi * 880 * t) * 0.30 * (1 - t / end)
-        }
-        players["glitch"] = makePlayer(name: "glitch.wav", dur: 0.22) { t, end in
-            Double.random(in: -1...1) * 0.22 * (1 - t / end)
-        }
-        players["impact"] = makePlayer(name: "impact.wav", dur: 0.30) { t, end in
-            let f = 170 + (52 - 170) * (t / end)
-            return sin(2 * Double.pi * f * t) * 0.45 * (1 - t / end)
-        }
-        players["enter"] = makePlayer(name: "enter.wav", dur: 0.18) { t, end in
-            let f = t < end / 2 ? 660.0 : 990.0
-            return sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
-        }
-        players["lock"] = makePlayer(name: "lock.wav", dur: 0.30) { t, end in
-            let f = t < end / 3 ? 520.0 : (t < 2 * end / 3 ? 780.0 : 1170.0)
-            return sin(2 * Double.pi * f * t) * 0.25 * (1 - 0.4 * t / end)
-        }
-        players = players.filter { $0.value != nil }
-    }
-
-    private func play(_ name: String) {
-        guard let p = players[name] else { return }
-        p.seek(to: .zero)
-        p.play()
-    }
-
-    private func makePlayer(name: String, dur: Double, sample: (Double, Double) -> Double) -> AVPlayer? {
-        let rate = 44100.0
-        let frames = Int(rate * dur)
-        var pcm = Data()
-        pcm.reserveCapacity(frames * 2)
-        for i in 0..<frames {
-            let t = Double(i) / rate
-            var v = sample(t, dur)
-            if v > 1 { v = 1 }
-            if v < -1 { v = -1 }
-            var s = Int16(v * 32767)
-            withUnsafeBytes(of: &s) { pcm.append(contentsOf: $0) }
-        }
-        var data = Data()
-        func u32(_ v: UInt32) { var x = v; withUnsafeBytes(of: &x) { data.append(contentsOf: $0) } }
-        func u16(_ v: UInt16) { var x = v; withUnsafeBytes(of: &x) { data.append(contentsOf: $0) } }
-        data.append(contentsOf: "RIFF".utf8)
-        u32(UInt32(36 + pcm.count))
-        data.append(contentsOf: "WAVE".utf8)
-        data.append(contentsOf: "fmt ".utf8)
-        u32(16); u16(1); u16(1)
-        u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
-        data.append(contentsOf: "data".utf8)
-        u32(UInt32(pcm.count))
-        data.append(pcm)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        do {
-            try data.write(to: url, options: .atomic)
-        } catch {
-            return nil
-        }
-        let player = AVPlayer(url: url)
-        player.volume = 1.0
-        return player
-    }
+    func unlock() {}
 
     func tick() {
-        play("tick")
         WKInterfaceDevice.current().play(.click)
     }
 
     func glitch() {
-        play("glitch")
         WKInterfaceDevice.current().play(.notification)
     }
 
     func impact() {
-        play("impact")
-        WKInterfaceDevice.current().play(.success)
+        WKInterfaceDevice.current().play(.failure)
     }
 
     func enter() {
-        play("enter")
-        WKInterfaceDevice.current().play(.click)
+        WKInterfaceDevice.current().play(.directionUp)
     }
 
     func lock() {
-        play("lock")
         WKInterfaceDevice.current().play(.success)
     }
 }
@@ -140,22 +65,30 @@ final class BootSfx: ObservableObject {
 struct LogoMark: View {
     var width: CGFloat = 58
 
-    private var barColor: Color { Color(red: 0.93, green: 0.95, blue: 0.92) }
+    private var white: Color { Color(red: 0.93, green: 0.95, blue: 0.92) }
+    private let bar1: [(CGFloat, CGFloat)] = [(14,8),(26,8),(32,14),(32,68),(26,74),(14,74),(8,68),(8,14)]
+    private let bar2: [(CGFloat, CGFloat)] = [(42,24),(54,24),(60,30),(60,74),(54,80),(42,80),(36,74),(36,30)]
+    private let bar3: [(CGFloat, CGFloat)] = [(70,8),(82,8),(88,14),(88,68),(82,74),(70,74),(64,68),(64,14)]
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: width * 0.09) {
-            bar(height: width * 0.62, color: barColor)
-            bar(height: width * 0.40, color: OrcaPalette.orange, offsetY: width * 0.07)
-            bar(height: width * 0.62, color: barColor)
+        ZStack {
+            barPath(bar1, white)
+            barPath(bar2, OrcaPalette.orange)
+            barPath(bar3, white)
         }
-        .frame(width: width, height: width * 0.72, alignment: .bottom)
+        .frame(width: width, height: width * 84 / 96)
     }
 
-    private func bar(height: CGFloat, color: Color, offsetY: CGFloat = 0) -> some View {
-        RoundedRectangle(cornerRadius: width * 0.035)
-            .fill(color)
-            .frame(width: width * 0.24, height: height)
-            .offset(y: offsetY)
+    private func barPath(_ pts: [(CGFloat, CGFloat)], _ color: Color) -> some View {
+        let s = width / 96
+        return Path { path in
+            path.move(to: CGPoint(x: pts[0].0 * s, y: pts[0].1 * s))
+            for pt in pts.dropFirst() {
+                path.addLine(to: CGPoint(x: pt.0 * s, y: pt.1 * s))
+            }
+            path.closeSubpath()
+        }
+        .fill(color)
     }
 }
 
@@ -199,76 +132,106 @@ struct WatchBootView: View {
     @Binding var done: Bool
     @StateObject private var sfx = BootSfx()
     @State private var startDate = Date()
+    @State private var showSkip = false
     @State private var microCount = 0
     @State private var barsOn = 0
+    @State private var lettersOn = 0
+    @State private var tickOn = false
     @State private var glitching = false
-    @State private var stage = 0   // 0 logo · 1 bang · 2 login · 3 align · 4 wordmark · 5 retrieve
+    @State private var burstOn = false
+    @State private var driftGo = false
+    @State private var stage = 0   // 0 logo · 1 login · 2 align · 3 wordmark · 4 retrieve
+    @State private var bangOn = false
     @State private var loginUser = ""
     @State private var loginDots = 0
     @State private var loginNode = ""
     @State private var linked = false
     @State private var alignStep = 0
     @State private var locked = false
-    @State private var wordmarkLetters = 0
+    @State private var wordLetters = 0
+    @State private var wordShrink = false
     @State private var pct = 0
 
     private let microLines = [
         "MONOLITH SYSTEMS // TERMINAL_06",
         "BUILD 1.0.0 ............ OK",
         "NEURAL LINK ............ OK",
+        "CONTAINMENT ............ OK",
+        "PROCESSING ............. OK",
+        "DELIVERY ............... OK",
         "UPLINK ORCA NODE ....... OK",
+        "AGENT BUS .............. OK",
     ]
-    private let alignSteps: [(String, String)] = [
-        ("SCANNING SECTOR 01", "AZ 014.2 EL 31.4"),
-        ("CALIBRATING ARRAY 02", "AZ 028.7 EL 29.8"),
-        ("RESOLVING FREQ 03", "AZ 041.5 EL 27.1"),
-        ("PHASE ALIGNMENT 04", "AZ 056.9 EL 24.6"),
-        ("NARROWING SIGNAL 05", "AZ 063.3 EL 22.0"),
-        ("TRACKING NODE 06", "AZ 071.8 EL 19.7"),
-        ("CONFIRMING ASSET 07", "AZ 074.2 EL 18.3"),
-        ("EXTRACTION VECTOR 08", "AZ 075.0 EL 18.0"),
+    private let alignSteps: [(String, String, String)] = [
+        ("SCANNING SECTOR 01", "AZ 014.2 EL 31.4", "VECTOR LOCK"),
+        ("CALIBRATING ARRAY 02", "AZ 028.7 EL 29.8", "ARRAY SYNC"),
+        ("RESOLVING FREQUENCY 03", "AZ 041.5 EL 27.1", "FREQ MATCH"),
+        ("PHASE ALIGNMENT 04", "AZ 056.9 EL 24.6", "PHASE LOCK"),
+        ("NARROWING SIGNAL 05", "AZ 063.3 EL 22.0", "SIGNAL HOLD"),
+        ("TRACKING NODE 06", "AZ 071.8 EL 19.7", "NODE TRACE"),
+        ("CONFIRMING ASSET 07", "AZ 074.2 EL 18.3", "ASSET FOUND"),
+        ("EXTRACTION VECTOR 08", "AZ 075.0 EL 18.0", "LOCK READY"),
+    ]
+    private let barPts: [[(CGFloat, CGFloat)]] = [
+        [(14,8),(26,8),(32,14),(32,68),(26,74),(14,74),(8,68),(8,14)],
+        [(42,24),(54,24),(60,30),(60,74),(54,80),(42,80),(36,74),(36,30)],
+        [(70,8),(82,8),(88,14),(88,68),(82,74),(70,74),(64,68),(64,14)],
     ]
 
     var body: some View {
-        VStack(spacing: 6) {
+        ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(Array(microLines.enumerated()), id: \.offset) { idx, line in
                     Text(line)
-                        .font(.system(size: 7, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .font(.system(size: 6, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.5))
                         .opacity(microCount > idx ? 1 : 0)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
 
-            ZStack {
-                switch stage {
-                case 0: logoStage
-                case 1: bangStage
-                case 2: loginStage
-                case 3: alignStage
-                case 4: wordmarkStage
-                default: retrieveStage
+            VStack(spacing: 4) {
+                Spacer(minLength: 10)
+                ZStack {
+                    switch stage {
+                    case 0: logoStage
+                    case 1: loginStage
+                    case 2: alignStage
+                    case 3: wordmarkStage
+                    default: retrieveStage
+                    }
                 }
-            }
-            .frame(height: 118)
+                .frame(height: 104)
 
-            HStack {
-                Text(phaseLabel)
-                    .font(.system(size: 8, design: .monospaced))
+                HStack {
+                    Text(phaseLabel)
+                        .font(.system(size: 8, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.dim)
+                    Spacer()
+                    Text("\(pct)%")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.lime)
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Color.white.opacity(0.12))
+                        Rectangle().fill(OrcaPalette.orange)
+                            .frame(width: geo.size.width * CGFloat(pct) / 100)
+                    }
+                }
+                .frame(height: 2)
+
+                Text(showSkip ? "[ TAP TO SKIP ]" : " ")
+                    .font(.system(size: 6, design: .monospaced))
                     .foregroundStyle(OrcaPalette.dim)
-                Spacer()
-                Text("\(pct)%")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.lime)
             }
+            .padding(.horizontal, 8)
         }
-        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
         .contentShape(Rectangle())
         .onTapGesture {
-            if Date().timeIntervalSince(startDate) > 1.5 {
+            if Date().timeIntervalSince(startDate) > 1.8 {
                 withAnimation(.easeOut(duration: 0.3)) { done = true }
             }
         }
@@ -277,67 +240,131 @@ struct WatchBootView: View {
 
     private var phaseLabel: String {
         switch stage {
-        case 0: return "MONOLITH"
-        case 1: return "INCOMING"
-        case 2: return linked ? "HANDSHAKE" : "LOGIN"
-        case 3: return locked ? "LOCKED" : "RADAR ALIGNING"
-        case 4: return "ORCA NODE"
+        case 0: return burstOn ? "INCOMING" : "MONOLITH"
+        case 1: return linked ? "HANDSHAKE" : "LOGIN"
+        case 2: return "RADAR ALIGNING"
+        case 3: return "RADAR ALIGNING"
         default: return "RETRIEVING DATA"
         }
     }
 
-    private var logoStage: some View {
-        VStack(spacing: 5) {
-            HStack(alignment: .bottom, spacing: 6) {
-                barView(on: barsOn > 0, h: 44, color: Color(red: 0.93, green: 0.95, blue: 0.92))
-                barView(on: barsOn > 1, h: 28, color: OrcaPalette.orange, dy: 5)
-                barView(on: barsOn > 2, h: 44, color: Color(red: 0.93, green: 0.95, blue: 0.92))
+    private func barPart(_ idx: Int, _ color: Color) -> some View {
+        let w: CGFloat = 66
+        let s = w / 96
+        let pts = barPts[idx]
+        return Path { path in
+            path.move(to: CGPoint(x: pts[0].0 * s, y: pts[0].1 * s))
+            for pt in pts.dropFirst() {
+                path.addLine(to: CGPoint(x: pt.0 * s, y: pt.1 * s))
             }
-            .opacity(glitching ? 0.35 : 1)
-            .offset(x: glitching ? 2 : 0)
-            Text("MONOLITH")
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .tracking(5)
-                .foregroundStyle(.white)
-                .opacity(barsOn > 2 ? 1 : 0)
+            path.closeSubpath()
         }
+        .fill(color)
+        .frame(width: w, height: w * 84 / 96)
+        .opacity(barsOn > idx ? 1 : 0)
     }
 
-    private func barView(on: Bool, h: CGFloat, color: Color, dy: CGFloat = 0) -> some View {
-        RoundedRectangle(cornerRadius: 2)
-            .fill(color)
-            .frame(width: 17, height: h)
-            .offset(y: dy)
-            .opacity(on ? 1 : 0)
-            .scaleEffect(on ? 1 : 0.6)
-    }
-
-    private var bangStage: some View {
+    private var logoStage: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(OrcaPalette.red)
-                .frame(width: 56, height: 56)
-            Text("!")
-                .font(.system(size: 34, weight: .black, design: .monospaced))
-                .foregroundStyle(.white)
+            // pixel drift across the field
+            VStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { _ in
+                    HStack(spacing: 3) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            Rectangle().fill(Color.white.opacity(0.75)).frame(width: 2.5, height: 2.5)
+                        }
+                    }
+                }
+            }
+            .offset(x: driftGo ? 34 : -34, y: driftGo ? 12 : -12)
+            .opacity(burstOn ? 0 : 0.9)
+            .onAppear {
+                withAnimation(.linear(duration: 1.6)) { driftGo = true }
+            }
+
+            VStack(spacing: 4) {
+                ZStack {
+                    barPart(0, Color(red: 0.93, green: 0.95, blue: 0.92))
+                    barPart(1, OrcaPalette.orange)
+                    barPart(2, Color(red: 0.93, green: 0.95, blue: 0.92))
+                }
+                .opacity(glitching ? 0.3 : 1)
+                .offset(x: glitching ? 2 : 0)
+
+                // burst dashed rays to the right
+                if burstOn {
+                    ZStack {
+                        burstLine(dx: 52, dy: -16)
+                        burstLine(dx: 52, dy: 14)
+                        burstPixels
+                    }
+                    .offset(x: 26)
+                }
+
+                HStack(spacing: 2) {
+                    ForEach(Array("MONOLITH".enumerated()), id: \.offset) { idx, ch in
+                        Text(String(ch))
+                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .opacity(lettersOn > idx ? 1 : 0)
+                    }
+                }
+                Rectangle()
+                    .fill(OrcaPalette.orange)
+                    .frame(width: tickOn ? 110 : 0, height: 2)
+            }
         }
-        .scaleEffect(1.15)
+    }
+
+    private func burstLine(dx: CGFloat, dy: CGFloat) -> some View {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: 0))
+            path.addLine(to: CGPoint(x: dx, y: dy))
+        }
+        .stroke(OrcaPalette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+    }
+
+    private var burstPixels: some View {
+        ZStack {
+            ForEach(Array(pixelVecs.enumerated()), id: \.offset) { idx, v in
+                Rectangle()
+                    .fill(idx % 2 == 0 ? OrcaPalette.orange : Color.white)
+                    .frame(width: 3, height: 3)
+                    .offset(x: v.0 * 1.6, y: v.1 * 1.6)
+                    .opacity(0.9)
+            }
+        }
+    }
+
+    private var pixelVecs: [(CGFloat, CGFloat)] {
+        [(24,-14),(34,-6),(28,8),(18,16),(-20,-12),(-28,4)]
     }
 
     private var loginStage: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            loginRow("USER", loginUser)
-            loginRow("PASSWORD", String(repeating: "•", count: loginDots))
-            loginRow("NODE", loginNode)
-            Text(linked ? "LINK ESTABLISHED — WELCOME, ADMIN" : "ESTABLISHING SECURE LINK…")
-                .font(.system(size: 8, design: .monospaced))
-                .foregroundStyle(linked ? OrcaPalette.lime : OrcaPalette.dim)
-                .padding(.top, 2)
+        HStack(alignment: .top, spacing: 6) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(OrcaPalette.red)
+                    .frame(width: 30, height: 30)
+                Text("!")
+                    .font(.system(size: 19, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+            }
+            .scaleEffect(bangOn ? 1 : 0.4)
+            .opacity(bangOn ? 1 : 0)
+
+            VStack(alignment: .leading, spacing: 4) {
+                loginRow("USER", loginUser)
+                loginRow("PASSWORD", String(repeating: "•", count: loginDots))
+                loginRow("NODE", loginNode)
+                Text(linked ? "LINK ESTABLISHED — WELCOME" : "ESTABLISHING SECURE LINK…")
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(linked ? OrcaPalette.lime : OrcaPalette.dim)
+            }
+            .padding(8)
+            .background(Color(red: 0.07, green: 0.07, blue: 0.08))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
         }
-        .frame(width: 158, alignment: .leading)
-        .padding(9)
-        .background(Color(red: 0.07, green: 0.07, blue: 0.08))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
     }
 
     private func loginRow(_ label: String, _ value: String) -> some View {
@@ -353,58 +380,78 @@ struct WatchBootView: View {
     }
 
     private var alignStage: some View {
-        VStack(spacing: 5) {
-            RadarSweep(size: 62)
+        VStack(spacing: 4) {
+            ZStack {
+                RadarSweep(size: 66)
+                if locked {
+                    VStack(spacing: 0) {
+                        Text("ASSET LOCATED")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(OrcaPalette.lime)
+                            .clipShape(RoundedRectangle(cornerRadius: 2))
+                        Text("EXTRACTION AUTHORISED")
+                            .font(.system(size: 5.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(OrcaPalette.lime)
+                    }
+                    .rotationEffect(.degrees(-6))
+                    .offset(y: 22)
+                }
+            }
+
             if alignStep > 0, alignSteps.indices.contains(alignStep - 1) {
-                Text(locked ? "SIGNAL RECEIVED // ASSET LOCATED" : alignSteps[alignStep - 1].0)
+                let step = alignSteps[alignStep - 1]
+                Text(locked ? "SIGNAL RECEIVED // ASSET LOCATED" : step.0)
                     .font(.system(size: 8, weight: .bold, design: .monospaced))
                     .foregroundStyle(locked ? OrcaPalette.lime : .white)
-                    .tracking(0.5)
-                Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : alignSteps[alignStep - 1].1)
-                    .font(.system(size: 8, design: .monospaced))
-                    .foregroundStyle(OrcaPalette.dim)
-            }
-            if locked {
-                Text("ASSET LOCATED")
-                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(OrcaPalette.lime)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                HStack(spacing: 6) {
+                    Text(locked ? "AZ 075.0 EL 18.0 · LOCK" : step.1)
+                        .font(.system(size: 7.5, design: .monospaced))
+                        .foregroundStyle(OrcaPalette.dim)
+                    Text("> \(step.2) // OK")
+                        .font(.system(size: 7.5, design: .monospaced))
+                        .foregroundStyle(locked ? OrcaPalette.lime : Color.white.opacity(0.75))
+                }
             }
         }
     }
 
     private var wordmarkStage: some View {
-        HStack(spacing: 4) {
-            ForEach(Array("ORCA NODE".enumerated()), id: \.offset) { idx, ch in
+        HStack(spacing: 3) {
+            ForEach(Array("MONOLITH".enumerated()), id: \.offset) { idx, ch in
                 Text(String(ch))
-                    .font(.system(size: 21, weight: .black, design: .monospaced))
-                    .foregroundStyle(idx < 4 ? OrcaPalette.orange : .white)
-                    .opacity(wordmarkLetters > idx ? 1 : 0)
-                    .offset(y: wordmarkLetters > idx ? 0 : 5)
+                    .font(.system(size: 24, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .opacity(wordLetters > idx + 1 ? 1 : (wordLetters == idx + 1 ? 0.35 : 0))
             }
         }
+        .scaleEffect(wordShrink ? 0.82 : 1)
+        .opacity(wordShrink ? 0.55 : 1)
     }
 
     private var retrieveStage: some View {
-        VStack(spacing: 7) {
-            Text("RETRIEVING TELEMETRY")
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(Color.white.opacity(0.8))
-                .tracking(2)
-            HStack(spacing: 3) {
-                ForEach(0..<16, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Double(i) < Double(pct) / 100.0 * 16.0 ? OrcaPalette.lime : Color.white.opacity(0.14))
-                        .frame(width: 8, height: 5)
+        ZStack {
+            Text("MONOLITH")
+                .font(.system(size: 34, weight: .black, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.10))
+            VStack(spacing: 7) {
+                Text(pct >= 100 ? "TELEMETRY RECEIVED" : "RETRIEVING TELEMETRY DATA")
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .tracking(1.5)
+                HStack(spacing: 2) {
+                    ForEach(0..<24, id: \.self) { i in
+                        Rectangle()
+                            .fill(Double(i) < Double(pct) / 100.0 * 24.0 ? OrcaPalette.lime : Color.white.opacity(0.14))
+                            .frame(width: 5, height: 6)
+                    }
                 }
             }
-            Text("ORCA NODE BUILD 1.0.0")
-                .font(.system(size: 7, design: .monospaced))
-                .foregroundStyle(OrcaPalette.dim)
-                .tracking(1)
         }
     }
 
@@ -420,19 +467,30 @@ struct WatchBootView: View {
         startDate = Date()
         sfx.unlock()
 
-        // microtext + bars build-in
-        for i in 1...4 {
+        // microtext stagger (panel beats)
+        for i in 1...8 {
             if !alive() { return }
             microCount = i
-            if i >= 2 {
-                barsOn = i - 1
-                sfx.tick()
-            }
             await nap(150)
         }
-        if !alive() { return }
-        barsOn = 3
-        await nap(320)
+        // bars build-in
+        for b in 1...3 {
+            if !alive() { return }
+            withAnimation(.easeOut(duration: 0.16)) { barsOn = b }
+            sfx.tick()
+            pct = b * 5 + 2
+            await nap(210)
+        }
+        // MONOLITH letters resolve
+        for i in 1...8 {
+            if !alive() { return }
+            lettersOn = i
+            if i == 1 || i == 4 || i == 8 { sfx.tick() }
+            await nap(90)
+        }
+        withAnimation(.easeOut(duration: 0.4)) { tickOn = true }
+        pct = 16
+        await nap(500)
 
         // glitch flicker
         if !alive() { return }
@@ -442,81 +500,107 @@ struct WatchBootView: View {
             await nap(70)
         }
         glitching = false
-        await nap(240)
+        await nap(300)
 
-        // bang
+        // tick sequence + riser
         if !alive() { return }
-        withAnimation(.easeOut(duration: 0.15)) { stage = 1 }
-        sfx.impact()
+        sfx.tick()
+        await nap(250)
+        sfx.enter()
+        pct = 20
+        await nap(350)
+
+        // burst
+        if !alive() { return }
+        withAnimation(.easeOut(duration: 0.25)) { burstOn = true }
+        sfx.tick()
         pct = 24
-        await nap(520)
+        await nap(650)
 
-        // login typing
+        // bang + login expand
         if !alive() { return }
-        withAnimation(.easeInOut(duration: 0.25)) { stage = 2 }
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 1 }
+        await nap(180)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { bangOn = true }
+        sfx.impact()
+        pct = 32
+        await nap(420)
         pct = 42
+        await nap(400)
+
+        // typing: USER / PASSWORD / NODE
         for ch in "ADMIN_01480" {
             if !alive() { return }
             loginUser.append(ch)
-            await nap(48)
+            await nap(46)
         }
+        pct = 50
         sfx.tick()
+        await nap(260)
         for d in 1...8 {
             if !alive() { return }
             loginDots = d
-            await nap(65)
+            await nap(62)
         }
+        pct = 56
         for ch in "TERMINAL_06" {
             if !alive() { return }
             loginNode.append(ch)
-            await nap(48)
+            await nap(46)
         }
-        pct = 60
+        pct = 62
+        await nap(300)
         linked = true
         sfx.enter()
-        await nap(650)
+        pct = 68
+        await nap(700)
 
         // radar alignment
         if !alive() { return }
-        withAnimation(.easeInOut(duration: 0.25)) { stage = 3 }
-        pct = 68
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 2 }
+        pct = 74
+        await nap(300)
         for i in 1...8 {
             if !alive() { return }
             alignStep = i
             sfx.tick()
-            pct = 68 + i * 3
-            await nap(270)
+            pct = 74 + i * 2
+            await nap(300)
         }
         locked = true
         sfx.lock()
         pct = 92
-        await nap(650)
+        await nap(700)
 
-        // wordmark resolve
+        // MONOLITH wordmark dot-resolve, then shrink
+        if !alive() { return }
+        withAnimation(.easeInOut(duration: 0.25)) { stage = 3 }
+        for i in 1...8 {
+            if !alive() { return }
+            withAnimation(.easeOut(duration: 0.15)) { wordLetters = i }
+            if i == 1 || i == 4 || i == 8 { sfx.tick() }
+            await nap(110)
+        }
+        pct = 96
+        await nap(450)
+        withAnimation(.easeInOut(duration: 0.45)) { wordShrink = true }
+        sfx.enter()
+        await nap(500)
+
+        // retrieving segments 0 -> 100
         if !alive() { return }
         withAnimation(.easeInOut(duration: 0.25)) { stage = 4 }
-        for i in 1...9 {
-            if !alive() { return }
-            withAnimation(.easeOut(duration: 0.15)) { wordmarkLetters = i }
-            await nap(80)
-        }
-        sfx.impact()
-        await nap(550)
-
-        // retrieving segments
-        if !alive() { return }
-        withAnimation(.easeInOut(duration: 0.25)) { stage = 5 }
         var p = 0
         while p < 100 {
             if !alive() { return }
-            p = min(100, p + 7)
+            p = min(100, p + 4)
             pct = p
-            if p % 28 < 7 { sfx.tick() }
-            await nap(65)
+            if p % 25 < 4 { sfx.tick() }
+            await nap(62)
         }
-        await nap(380)
+        await nap(420)
         if !alive() { return }
-        sfx.enter()
+        sfx.lock()
         withAnimation(.easeOut(duration: 0.35)) { done = true }
     }
 }
