@@ -1,0 +1,49 @@
+name: OrcaNode
+options:
+  bundleIdPrefix: io.github.isaakhr
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  OrcaNodeWatch:
+    type: application.watchapp
+    platform: watchOS
+    sources:
+      - path: OrcaNodeWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.isaakhr.orcanode.watch
+        INFOPLIST_FILE: OrcaNodeWatch/Info.plist
+        CODE_SIGN_STYLE: Manual
+        TARGETED_DEVICE_FAMILY: "4"
+  OrcaNodeiOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: OrcaNodeiOS
+    dependencies:
+      - target: OrcaNodeWatch
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.isaakhr.orcanode.ios
+        INFOPLIST_FILE: OrcaNodeiOS/Info.plist
+        CODE_SIGN_STYLE: Manual
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  OrcaNodeiOS:
+    build:
+      targets:
+        OrcaNodeiOS: all
+        OrcaNodeWatch: all
+    archive:
+      targets:
+        OrcaNodeiOS: all
+        OrcaNodeWatch: all

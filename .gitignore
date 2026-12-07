@@ -4,3 +4,7 @@ bridge/.env
 bridge/certs/
 *.log*
 .DS_Store
+build/
+*.xcarchive
+*.ipa
+OrcaNode.xcodeproj/

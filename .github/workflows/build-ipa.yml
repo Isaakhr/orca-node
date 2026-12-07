@@ -1,0 +1,59 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen || true
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build archive (unsigned)
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project OrcaNode.xcodeproj \
+            -scheme OrcaNodeiOS \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/OrcaNode.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(find build/OrcaNode.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App bundle: $APP"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry OrcaNode-unsigned.ipa Payload
+          ls -lh OrcaNode-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrcaNode-unsigned-ipa
+          path: OrcaNode-unsigned.ipa
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
